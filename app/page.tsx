@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 type Opportunity = {
   title: string;
@@ -80,8 +80,35 @@ export default function Home() {
   const [audit, setAudit] = useState<Audit | null>(null);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+
+    const businessNameParam = params.get("businessName");
+    const websiteParam = params.get("website");
+    const cityParam = params.get("city");
+    const industryParam = params.get("industry");
+
+    if (businessNameParam) {
+      setBusinessName(businessNameParam);
+    }
+
+    if (websiteParam) {
+      setWebsite(websiteParam);
+    }
+
+    if (cityParam) {
+      setCity(cityParam);
+    }
+
+    if (industryParam) {
+      setIndustry(industryParam);
+    }
+  }, []);
+
   async function runAudit() {
-    if (!businessName || !website) return;
+    if (!businessName || !website) {
+      return;
+    }
 
     setAuditing(true);
     setAudit(null);
@@ -90,6 +117,7 @@ export default function Home() {
     try {
       const response = await fetch("/api/audit", {
         method: "POST",
+
         headers: {
           "Content-Type": "application/json",
         },
@@ -102,22 +130,39 @@ export default function Home() {
         }),
       });
 
-const data = await response.json()
-      if (!response.ok) {
+      const responseText = await response.text();
+
+      if (!responseText) {
+        throw new Error(
+          `The audit server returned an empty response. HTTP ${response.status}`
+        );
+      }
+
+      let data;
+
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        console.error("RAW AUDIT RESPONSE:", responseText);
+
+        throw new Error(
+          `The audit server returned an invalid response. HTTP ${response.status}`
+        );
+      }
+
+      if (!response.ok || !data.success) {
         throw new Error(data.error || "Audit failed.");
       }
 
       setAudit(data.audit);
-
     } catch (err) {
       console.error(err);
 
       setError(
         err instanceof Error
           ? err.message
-          : "Something went wrong."
+          : "Something went wrong while running the audit."
       );
-
     } finally {
       setAuditing(false);
     }
@@ -136,10 +181,8 @@ const data = await response.json()
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
-
       <header className="border-b border-slate-800">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-
           <div>
             <h1 className="text-xl font-bold">
               NOCO AI Growth
@@ -150,21 +193,46 @@ const data = await response.json()
             </p>
           </div>
 
-          <div className="rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-300">
-            Northern Colorado
-          </div>
+          <div className="flex items-center gap-3">
+            <a
+              href="/lead-finder"
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-800"
+            >
+              Lead Finder
+            </a>
 
+            <a
+              href="/prospects"
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-800"
+            >
+              Prospects
+            </a>
+
+            <div className="rounded-full border border-slate-700 px-4 py-2 text-sm text-slate-300">
+              Northern Colorado
+            </div>
+          </div>
         </div>
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-10">
-
-        {/* AUDIT FORM */}
-
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-7">
+          <div className="mb-6">
+            <p className="text-sm font-semibold uppercase tracking-wider text-blue-400">
+              AI Growth Audit
+            </p>
+
+            <h2 className="mt-2 text-3xl font-bold">
+              Analyze a Local Business
+            </h2>
+
+            <p className="mt-2 text-slate-400">
+              Research the business, identify evidence-supported growth
+              opportunities and build an actionable plan.
+            </p>
+          </div>
 
           <div className="grid gap-5 lg:grid-cols-5">
-
             <input
               value={businessName}
               onChange={(e) =>
@@ -190,17 +258,15 @@ const data = await response.json()
                 !businessName ||
                 !website
               }
-              className="rounded-lg bg-blue-600 px-5 py-3 font-semibold hover:bg-blue-500 disabled:opacity-50"
+              className="rounded-lg bg-blue-600 px-5 py-3 font-semibold hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {auditing
                 ? "Researching..."
                 : "Run Audit"}
             </button>
-
           </div>
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-
             <select
               value={city}
               onChange={(e) =>
@@ -213,6 +279,7 @@ const data = await response.json()
               <option>Windsor</option>
               <option>Greeley</option>
               <option>Timnath</option>
+              <option>Severance</option>
               <option>Wellington</option>
               <option>Berthoud</option>
               <option>Johnstown</option>
@@ -226,12 +293,7 @@ const data = await response.json()
               className="rounded-lg border border-slate-700 bg-slate-950 px-4 py-3"
             >
               <option>HVAC</option>
-              <option>Plumbing</option>
-              <option>Electrical</option>
-              <option>Roofing</option>
-              <option>Home Services</option>
             </select>
-
           </div>
 
           {error && (
@@ -239,12 +301,10 @@ const data = await response.json()
               {error}
             </div>
           )}
-
         </section>
 
         {auditing && (
           <section className="py-24 text-center">
-
             <div className="text-2xl font-semibold">
               Researching {businessName}
             </div>
@@ -254,16 +314,15 @@ const data = await response.json()
               market and growth opportunities...
             </p>
 
+            <p className="mt-2 text-sm text-slate-500">
+              This may take one or two minutes.
+            </p>
           </section>
         )}
 
         {audit && !auditing && (
           <>
-
-            {/* BUSINESS HEADER */}
-
             <section className="py-10">
-
               <p className="text-sm font-semibold uppercase tracking-wider text-blue-400">
                 Growth Intelligence Report
               </p>
@@ -275,15 +334,10 @@ const data = await response.json()
               <p className="mt-2 text-slate-400">
                 {audit.location} · {audit.industry}
               </p>
-
             </section>
 
-            {/* SUMMARY */}
-
             <section className="grid gap-6 lg:grid-cols-3">
-
               <div className="rounded-2xl border border-slate-800 bg-slate-900 p-7">
-
                 <p className="text-sm text-slate-400">
                   Research Confidence
                 </p>
@@ -294,11 +348,9 @@ const data = await response.json()
                   )}
                   %
                 </div>
-
               </div>
 
               <div className="rounded-2xl border border-slate-800 bg-slate-900 p-7 lg:col-span-2">
-
                 <p className="text-sm text-slate-400">
                   Executive Summary
                 </p>
@@ -306,20 +358,13 @@ const data = await response.json()
                 <p className="mt-3 leading-7 text-slate-200">
                   {audit.executive_summary}
                 </p>
-
               </div>
-
             </section>
-
-            {/* TOP OPPORTUNITY */}
 
             {sortedOpportunities.length > 0 && (
               <section className="mt-8 rounded-2xl border border-blue-500/30 bg-slate-900 p-8">
-
                 <div className="flex flex-col justify-between gap-6 md:flex-row">
-
                   <div>
-
                     <p className="text-sm font-semibold uppercase tracking-wider text-blue-400">
                       #1 Growth Opportunity
                     </p>
@@ -327,11 +372,9 @@ const data = await response.json()
                     <h3 className="mt-2 text-3xl font-bold">
                       {sortedOpportunities[0].title}
                     </h3>
-
                   </div>
 
                   <div className="text-left md:text-right">
-
                     <p className="text-sm text-slate-400">
                       Priority Score
                     </p>
@@ -341,19 +384,16 @@ const data = await response.json()
                         sortedOpportunities[0]
                           .priority_score
                       }
+
                       <span className="text-xl text-slate-500">
                         /100
                       </span>
                     </div>
-
                   </div>
-
                 </div>
 
                 <div className="mt-8 grid gap-8 lg:grid-cols-2">
-
                   <div className="space-y-5">
-
                     <ScoreBar
                       label="Evidence"
                       value={
@@ -377,11 +417,9 @@ const data = await response.json()
                           .ease_score
                       }
                     />
-
                   </div>
 
                   <div>
-
                     <p className="text-sm font-semibold text-slate-400">
                       WHY WE FOUND THIS
                     </p>
@@ -403,34 +441,24 @@ const data = await response.json()
                           .evidence_level
                       }
                     </p>
-
                   </div>
-
                 </div>
-
               </section>
             )}
 
-            {/* OPPORTUNITIES */}
-
             <section className="mt-8">
-
               <h3 className="text-2xl font-bold">
                 Growth Opportunities
               </h3>
 
               <div className="mt-5 grid gap-5 lg:grid-cols-2">
-
                 {sortedOpportunities.map(
                   (opportunity, index) => (
-
                     <div
                       key={index}
                       className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
                     >
-
                       <div className="flex items-start justify-between gap-4">
-
                         <div>
                           <p className="text-xs font-semibold uppercase tracking-wider text-blue-400">
                             Opportunity {index + 1}
@@ -444,7 +472,6 @@ const data = await response.json()
                         <div className="rounded-lg bg-slate-950 px-3 py-2 font-bold">
                           {opportunity.priority_score}
                         </div>
-
                       </div>
 
                       <p className="mt-5 leading-7 text-slate-300">
@@ -452,7 +479,6 @@ const data = await response.json()
                       </p>
 
                       <div className="mt-5 border-t border-slate-800 pt-5">
-
                         <p className="text-sm font-semibold text-slate-400">
                           Recommended Action
                         </p>
@@ -460,11 +486,9 @@ const data = await response.json()
                         <p className="mt-2 leading-7">
                           {opportunity.recommendation}
                         </p>
-
                       </div>
 
-                      <div className="mt-5 flex gap-3 text-xs">
-
+                      <div className="mt-5 flex flex-wrap gap-3 text-xs">
                         <span className="rounded-full bg-slate-800 px-3 py-1">
                           Evidence:{" "}
                           {opportunity.evidence_score}
@@ -479,22 +503,14 @@ const data = await response.json()
                           Ease:{" "}
                           {opportunity.ease_score}
                         </span>
-
                       </div>
-
                     </div>
-
                   )
                 )}
-
               </div>
-
             </section>
 
-            {/* IMPLEMENTATION */}
-
             <section className="mt-8 rounded-2xl border border-emerald-500/20 bg-slate-900 p-8">
-
               <p className="text-sm font-semibold uppercase tracking-wider text-emerald-400">
                 Recommended First Implementation
               </p>
@@ -516,10 +532,8 @@ const data = await response.json()
               </p>
 
               <div className="mt-6 space-y-3">
-
                 {audit.recommended_first_implementation.first_steps.map(
                   (step, index) => (
-
                     <div
                       key={index}
                       className="flex gap-3"
@@ -530,136 +544,89 @@ const data = await response.json()
 
                       <span>{step}</span>
                     </div>
-
                   )
                 )}
-
               </div>
-
             </section>
 
-            {/* 90 DAY PLAN */}
-
             <section className="mt-8">
-
               <h3 className="text-2xl font-bold">
                 90-Day Growth Plan
               </h3>
 
               <div className="mt-5 grid gap-5 lg:grid-cols-3">
-
                 {[
-                  [
-                    "Days 1–30",
-                    audit.plan_30_days,
-                  ],
-
-                  [
-                    "Days 31–60",
-                    audit.plan_60_days,
-                  ],
-
-                  [
-                    "Days 61–90",
-                    audit.plan_90_days,
-                  ],
+                  ["Days 1–30", audit.plan_30_days],
+                  ["Days 31–60", audit.plan_60_days],
+                  ["Days 61–90", audit.plan_90_days],
                 ].map(([title, items]) => (
-
                   <div
                     key={title as string}
                     className="rounded-2xl border border-slate-800 bg-slate-900 p-6"
                   >
-
                     <h4 className="font-semibold text-blue-400">
                       {title as string}
                     </h4>
 
                     <div className="mt-4 space-y-3">
-
                       {(items as string[]).map(
                         (item, index) => (
-
                           <p
                             key={index}
                             className="text-sm leading-6 text-slate-300"
                           >
                             • {item}
                           </p>
-
                         )
                       )}
-
                     </div>
-
                   </div>
-
                 ))}
-
               </div>
-
             </section>
 
-            {/* VERIFIED FACTS */}
-
             <section className="mt-8 grid gap-6 lg:grid-cols-2">
-
               <div className="rounded-2xl border border-slate-800 bg-slate-900 p-7">
-
                 <h3 className="text-xl font-bold">
                   Verified Facts
                 </h3>
 
                 <div className="mt-5 space-y-3">
-
                   {audit.verified_facts.map(
                     (fact, index) => (
-
                       <p
                         key={index}
                         className="text-sm leading-6 text-slate-300"
                       >
                         ✓ {fact}
                       </p>
-
                     )
                   )}
-
                 </div>
-
               </div>
 
               <div className="rounded-2xl border border-slate-800 bg-slate-900 p-7">
-
                 <h3 className="text-xl font-bold">
                   Questions for Owner
                 </h3>
 
                 <div className="mt-5 space-y-3">
-
                   {audit.owner_questions.map(
                     (question, index) => (
-
                       <p
                         key={index}
                         className="text-sm leading-6 text-slate-300"
                       >
                         {index + 1}. {question}
                       </p>
-
                     )
                   )}
-
                 </div>
-
               </div>
-
             </section>
-
           </>
         )}
-
       </div>
-
     </main>
   );
 }
