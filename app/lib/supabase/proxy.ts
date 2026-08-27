@@ -1,16 +1,8 @@
-import {
-  createServerClient,
-  type CookieOptions,
-} from "@supabase/ssr";
-import {
-  NextResponse,
-  type NextRequest,
-} from "next/server";
+import { createServerClient } from "@supabase/ssr";
+import { NextResponse, type NextRequest } from "next/server";
 
-export async function updateSession(
-  request: NextRequest
-) {
-  let response = NextResponse.next({
+export async function updateSession(request: NextRequest) {
+  let supabaseResponse = NextResponse.next({
     request,
   });
 
@@ -24,64 +16,54 @@ export async function updateSession(
         },
 
         setAll(cookiesToSet) {
-          cookiesToSet.forEach(
-            ({ name, value }) =>
-              request.cookies.set(
-                name,
-                value
-              )
+          cookiesToSet.forEach(({ name, value }) =>
+            request.cookies.set(name, value)
           );
 
-          response = NextResponse.next({
+          supabaseResponse = NextResponse.next({
             request,
           });
 
-          cookiesToSet.forEach(
-            ({
-              name,
-              value,
-              options,
-            }) =>
-              response.cookies.set(
-                name,
-                value,
-                options as CookieOptions
-              )
+          cookiesToSet.forEach(({ name, value, options }) =>
+            supabaseResponse.cookies.set(name, value, options)
           );
         },
       },
     }
   );
 
-  const { data, error } =
-    await supabase.auth.getClaims();
+  // Refresh / validate the current Supabase session.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
-  const isLoggedIn =
-    !error && Boolean(data?.claims);
+  const pathname = request.nextUrl.pathname;
 
-  const pathname =
-    request.nextUrl.pathname;
+  // These routes are allowed without a browser login.
+  // Individual sensitive API routes will still enforce their own
+  // authentication before we put the system into full production.
+  const isPublicRoute =
+    pathname.startsWith("/login") ||
+    pathname.startsWith("/api") ||
+    pathname.startsWith("/auth");
 
-  const isLoginPage =
-    pathname === "/login";
-
-  if (!isLoggedIn && !isLoginPage) {
-    const url =
-      request.nextUrl.clone();
-
+  // If there is no authenticated user and this is a protected page,
+  // send the visitor to the login page.
+  if (!user && !isPublicRoute) {
+    const url = request.nextUrl.clone();
     url.pathname = "/login";
 
     return NextResponse.redirect(url);
   }
 
-  if (isLoggedIn && isLoginPage) {
-    const url =
-      request.nextUrl.clone();
-
-    url.pathname = "/prospects";
+  // If the user is already logged in and visits /login,
+  // send them to the main application.
+  if (user && pathname.startsWith("/login")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/";
 
     return NextResponse.redirect(url);
   }
 
-  return response;
+  return supabaseResponse;
 }

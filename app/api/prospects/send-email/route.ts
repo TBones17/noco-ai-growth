@@ -18,6 +18,10 @@ export async function POST(request: Request) {
       message,
     } = body;
 
+    // ----------------------------------
+    // VALIDATE REQUEST
+    // ----------------------------------
+
     if (
       !businessId ||
       !to ||
@@ -30,11 +34,13 @@ export async function POST(request: Request) {
           error:
             "businessId, to, subject and message are required.",
         },
-        {
-          status: 400,
-        }
+        { status: 400 }
       );
     }
+
+    // ----------------------------------
+    // ENVIRONMENT VARIABLES
+    // ----------------------------------
 
     const apiKey =
       process.env.MAILERSEND_API_KEY;
@@ -42,23 +48,23 @@ export async function POST(request: Request) {
     const fromEmail =
       process.env.OUTREACH_FROM_EMAIL;
 
-    if (!apiKey) {
-      throw new Error(
-        "MAILERSEND_API_KEY is missing from .env.local"
-      );
-    }
-
-    if (!fromEmail) {
-      throw new Error(
-        "OUTREACH_FROM_EMAIL is missing from .env.local"
-      );
-    }
-
     const supabaseUrl =
       process.env.NEXT_PUBLIC_SUPABASE_URL;
 
     const serviceRoleKey =
       process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    if (!apiKey) {
+      throw new Error(
+        "MAILERSEND_API_KEY is missing."
+      );
+    }
+
+    if (!fromEmail) {
+      throw new Error(
+        "OUTREACH_FROM_EMAIL is missing."
+      );
+    }
 
     if (!supabaseUrl || !serviceRoleKey) {
       throw new Error(
@@ -66,9 +72,86 @@ export async function POST(request: Request) {
       );
     }
 
-    // ----------------------------------------
+    // ----------------------------------
+    // SUPABASE CLIENT
+    // ----------------------------------
+
+    const supabase =
+      createClient(
+        supabaseUrl,
+        serviceRoleKey,
+        {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+          },
+        }
+      );
+
+    // ----------------------------------
+    // LOAD PROSPECT
+    // ----------------------------------
+
+    const {
+      data: business,
+      error: businessError,
+    } = await supabase
+      .from("businesses")
+      .select(
+        `
+        id,
+        name,
+        contact_email,
+        do_not_contact,
+        outreach_status
+        `
+      )
+      .eq("id", businessId)
+      .single();
+
+    if (businessError || !business) {
+      throw new Error(
+        businessError?.message ||
+          "Business not found."
+      );
+    }
+
+    // ----------------------------------
+    // DO NOT CONTACT CHECK
+    // ----------------------------------
+
+    if (business.do_not_contact) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "This prospect is marked Do Not Contact.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // ----------------------------------
+    // PREVENT ACCIDENTAL DOUBLE SEND
+    // ----------------------------------
+
+    if (
+      business.outreach_status ===
+      "sent"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Outreach has already been sent to this prospect.",
+        },
+        { status: 400 }
+      );
+    }
+
+    // ----------------------------------
     // MAILERSEND CLIENT
-    // ----------------------------------------
+    // ----------------------------------
 
     const mailerSend =
       new MailerSend({
@@ -85,13 +168,22 @@ export async function POST(request: Request) {
       new Recipient(to),
     ];
 
+    // ----------------------------------
+    // BUILD HTML EMAIL
+    // ----------------------------------
+
     const htmlMessage =
       message
         .split("\n")
-        .map(
-          (line: string) =>
-            `<p>${escapeHtml(line)}</p>`
-        )
+        .map((line: string) => {
+          if (!line.trim()) {
+            return "<br />";
+          }
+
+          return `<p>${escapeHtml(
+            line
+          )}</p>`;
+        })
         .join("");
 
     const emailParams =
@@ -103,13 +195,12 @@ export async function POST(request: Request) {
         .setHtml(htmlMessage);
 
     console.log(
-      "SENDING EMAIL TO:",
-      to
+      `SENDING OUTREACH: ${business.name} -> ${to}`
     );
 
-    // ----------------------------------------
+    // ----------------------------------
     // SEND EMAIL
-    // ----------------------------------------
+    // ----------------------------------
 
     const result =
       await mailerSend.email.send(
@@ -121,46 +212,85 @@ export async function POST(request: Request) {
       result
     );
 
-    // ----------------------------------------
-    // UPDATE PROSPECT STATUS
-    // ----------------------------------------
-
-    const supabase =
-      createClient(
-        supabaseUrl,
-        serviceRoleKey,
-        {
-          auth: {
-            persistSession: false,
-            autoRefreshToken: false,
-          },
-        }
-      );
+    // ----------------------------------
+    // CREATE FOLLOW-UP DATE
+    // ----------------------------------
 
     const now =
-      new Date().toISOString();
+      new Date();
+
+    const followUpDate =
+      new Date(now);
+
+    followUpDate.setDate(
+      followUpDate.getDate() + 5
+    );
+
+    // ----------------------------------
+    // UPDATE CRM / PROSPECT
+    // ----------------------------------
 
     const {
+      data: updated,
       error: updateError,
     } = await supabase
       .from("businesses")
       .update({
+        contact_email: to,
+
         status: "contacted",
-        last_contacted_at: now,
-        updated_at: now,
+
+        outreach_status: "sent",
+
+        outreach_sent_at:
+          now.toISOString(),
+
+        last_contacted_at:
+          now.toISOString(),
+
+        next_follow_up_at:
+          followUpDate.toISOString(),
+
+        updated_at:
+          now.toISOString(),
       })
-      .eq("id", businessId);
+      .eq("id", businessId)
+      .select(
+        `
+        id,
+        name,
+        contact_email,
+        status,
+        outreach_status,
+        outreach_sent_at,
+        last_contacted_at,
+        next_follow_up_at
+        `
+      )
+      .single();
 
     if (updateError) {
       console.error(
-        "EMAIL SENT BUT STATUS UPDATE FAILED:",
+        "EMAIL SENT BUT CRM UPDATE FAILED:",
         updateError
+      );
+
+      throw new Error(
+        `Email sent, but database update failed: ${updateError.message}`
       );
     }
 
+    // ----------------------------------
+    // SUCCESS RESPONSE
+    // ----------------------------------
+
     return NextResponse.json({
       success: true,
+
       sentTo: to,
+
+      prospect: updated,
+
       result:
         result ?? null,
     });
@@ -178,11 +308,15 @@ export async function POST(request: Request) {
       typeof error === "object"
     ) {
       const anyError =
-        error as Record<string, any>;
+        error as Record<
+          string,
+          any
+        >;
 
       message =
         anyError?.body?.message ||
-        anyError?.response?.body?.message ||
+        anyError?.response?.body
+          ?.message ||
         anyError?.message ||
         JSON.stringify(error);
     }
@@ -192,9 +326,7 @@ export async function POST(request: Request) {
         success: false,
         error: message,
       },
-      {
-        status: 500,
-      }
+      { status: 500 }
     );
   }
 }

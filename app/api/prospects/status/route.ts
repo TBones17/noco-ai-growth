@@ -1,17 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const allowedStatuses = [
-  "new_lead",
-  "audited",
-  "qualified",
-  "contacted",
-  "follow_up",
-  "meeting",
-  "won",
-  "lost",
-];
-
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -19,25 +8,29 @@ export async function POST(request: Request) {
     const {
       businessId,
       status,
-      nextFollowUpAt,
-      notes,
+      emailDiscoveryStatus,
     } = body;
 
-    if (!businessId || !status) {
+    if (!businessId) {
       return NextResponse.json(
         {
           success: false,
-          error: "businessId and status are required.",
+          error:
+            "businessId is required.",
         },
         { status: 400 }
       );
     }
 
-    if (!allowedStatuses.includes(status)) {
+    if (
+      !status &&
+      !emailDiscoveryStatus
+    ) {
       return NextResponse.json(
         {
           success: false,
-          error: "Invalid status.",
+          error:
+            "status or emailDiscoveryStatus is required.",
         },
         { status: 400 }
       );
@@ -49,71 +42,122 @@ export async function POST(request: Request) {
     const serviceRoleKey =
       process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    if (!supabaseUrl || !serviceRoleKey) {
+    if (
+      !supabaseUrl ||
+      !serviceRoleKey
+    ) {
       throw new Error(
         "Supabase environment variables are missing."
       );
     }
 
-    const supabase = createClient(
-      supabaseUrl,
-      serviceRoleKey,
-      {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
-      }
-    );
+    const supabase =
+      createClient(
+        supabaseUrl,
+        serviceRoleKey,
+        {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+          },
+        }
+      );
 
-    const updateData: Record<string, unknown> = {
-      status,
-      updated_at: new Date().toISOString(),
-    };
-
-    // Automatically stamp the last-contacted time.
-    if (status === "contacted") {
-      updateData.last_contacted_at =
-        new Date().toISOString();
-    }
-
-    // Optional follow-up date.
-    if (nextFollowUpAt !== undefined) {
-      updateData.next_follow_up_at =
-        nextFollowUpAt || null;
-    }
-
-    // Optional notes.
-    if (notes !== undefined) {
-      updateData.notes =
-        notes || null;
-    }
+    // ---------------------------------------------
+    // VALIDATE BUSINESS EXISTS
+    // ---------------------------------------------
 
     const {
-      data,
-      error,
+      data: business,
+      error: businessError,
     } = await supabase
       .from("businesses")
-      .update(updateData)
-      .eq("id", businessId)
-      .select(
-        `
+      .select(`
         id,
+        name,
         status,
-        last_contacted_at,
-        next_follow_up_at,
-        notes
-        `
+        email_discovery_status
+      `)
+      .eq(
+        "id",
+        businessId
       )
       .single();
 
-    if (error) {
-      throw new Error(error.message);
+    if (
+      businessError ||
+      !business
+    ) {
+      throw new Error(
+        businessError?.message ||
+          "Business not found."
+      );
+    }
+
+    // ---------------------------------------------
+    // BUILD UPDATE OBJECT
+    // ---------------------------------------------
+
+    const now =
+      new Date().toISOString();
+
+    const updates: Record<
+      string,
+      unknown
+    > = {
+      updated_at: now,
+    };
+
+    if (status) {
+      updates.status =
+        status;
+    }
+
+    if (
+      emailDiscoveryStatus
+    ) {
+      updates.email_discovery_status =
+        emailDiscoveryStatus;
+
+      updates.email_discovery_checked_at =
+        now;
+    }
+
+    // ---------------------------------------------
+    // UPDATE BUSINESS
+    // ---------------------------------------------
+
+    const {
+      data: updated,
+      error: updateError,
+    } = await supabase
+      .from("businesses")
+      .update(
+        updates
+      )
+      .eq(
+        "id",
+        businessId
+      )
+      .select(`
+        id,
+        name,
+        status,
+        email_discovery_status,
+        email_discovery_checked_at,
+        updated_at
+      `)
+      .single();
+
+    if (updateError) {
+      throw new Error(
+        updateError.message
+      );
     }
 
     return NextResponse.json({
       success: true,
-      business: data,
+      prospect: updated,
     });
   } catch (error) {
     console.error(
@@ -124,12 +168,15 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: false,
+
         error:
           error instanceof Error
             ? error.message
-            : "Unable to update status.",
+            : "Unable to update prospect status.",
       },
-      { status: 500 }
+      {
+        status: 500,
+      }
     );
   }
 }

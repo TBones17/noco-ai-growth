@@ -9,6 +9,7 @@ const openai = new OpenAI({
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+
     const { businessId } = body;
 
     if (!businessId) {
@@ -33,6 +34,12 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!process.env.OPENAI_API_KEY) {
+      throw new Error(
+        "OPENAI_API_KEY is missing."
+      );
+    }
+
     const supabase = createClient(
       supabaseUrl,
       serviceRoleKey,
@@ -44,122 +51,243 @@ export async function POST(request: Request) {
       }
     );
 
-    // Get the business
+    console.log(
+      "PREPARE OUTREACH START:",
+      businessId
+    );
+
+    // --------------------------------------------------
+    // LOAD BUSINESS
+    // --------------------------------------------------
+
     const {
       data: business,
       error: businessError,
     } = await supabase
       .from("businesses")
-      .select(
-        `
+      .select(`
         id,
         name,
         website,
         city,
+        state,
         industry,
         contact_email,
+        contact_name,
+        contact_title,
+        contact_linkedin,
+        outreach_status,
         do_not_contact
-        `
-      )
+      `)
       .eq("id", businessId)
-      .single();
+      .maybeSingle();
 
-    if (businessError || !business) {
+    if (businessError) {
       throw new Error(
-        businessError?.message ||
-          "Business not found."
+        `Unable to load business: ${businessError.message}`
       );
     }
+
+    if (!business) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Business not found.",
+        },
+        { status: 404 }
+      );
+    }
+
+    console.log(
+      "BUSINESS LOADED:",
+      business.name
+    );
 
     if (business.do_not_contact) {
       return NextResponse.json(
         {
           success: false,
           error:
-            "This prospect is marked do not contact.",
+            "This prospect is marked Do Not Contact.",
         },
         { status: 400 }
       );
     }
 
-    // Get the latest audit
+    // --------------------------------------------------
+    // LOAD LATEST AUDIT
+    // --------------------------------------------------
+
     const {
       data: audit,
       error: auditError,
     } = await supabase
       .from("audits")
-      .select(
-        `
+      .select(`
         id,
+        business_id,
         executive_summary,
         recommended_solution,
         raw_audit,
+        research_confidence,
         created_at
-        `
+      `)
+      .eq(
+        "business_id",
+        businessId
       )
-      .eq("business_id", businessId)
-      .order("created_at", {
-        ascending: false,
-      })
+      .order(
+        "created_at",
+        {
+          ascending: false,
+        }
+      )
       .limit(1)
-      .single();
+      .maybeSingle();
 
-    if (auditError || !audit) {
+    if (auditError) {
       throw new Error(
-        auditError?.message ||
-          "No completed audit found."
+        `Unable to load latest audit: ${auditError.message}`
       );
     }
+
+    if (!audit) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "No completed audit found for this prospect.",
+        },
+        { status: 400 }
+      );
+    }
+
+    console.log(
+      "AUDIT LOADED:",
+      audit.id
+    );
+
+    // --------------------------------------------------
+    // CONTACT CONTEXT
+    // --------------------------------------------------
+
+    const contactFirstName =
+      firstNameFromFullName(
+        business.contact_name
+      );
+
+    const contactContext =
+      business.contact_name
+        ? `
+KNOWN CONTACT
+
+Name: ${business.contact_name}
+First Name: ${contactFirstName || "Unknown"}
+Title: ${business.contact_title || "Unknown"}
+Email: ${business.contact_email || "Unknown"}
+LinkedIn: ${business.contact_linkedin || "Unknown"}
+
+Personalize the outreach for this person when appropriate.
+Use the first name naturally if it is confidently available.
+Do not invent facts about the person.
+`
+        : `
+KNOWN CONTACT
+
+No verified decision-maker has been identified yet.
+
+Do not invent a person's name or role.
+Use a professional greeting that works without a named recipient.
+`;
+
+    // --------------------------------------------------
+    // BUILD PROMPT
+    // --------------------------------------------------
+
+    const prompt = `
+You are the Outreach Agent for NOCO AI Growth.
+
+Create a concise personalized cold email for this audited local business prospect.
+
+BUSINESS
+
+Name: ${business.name}
+Website: ${business.website || "Unknown"}
+City: ${business.city || "Unknown"}
+State: ${business.state || "Unknown"}
+Industry: ${business.industry || "Unknown"}
+
+${contactContext}
+
+AUDIT SUMMARY
+
+${audit.executive_summary || "No executive summary available."}
+
+RECOMMENDED SOLUTION
+
+${audit.recommended_solution || "No recommended solution available."}
+
+FULL AUDIT
+
+${JSON.stringify(audit.raw_audit || {})}
+
+GOAL
+
+Start a conversation with the business owner or decision-maker about one specific, evidence-supported growth opportunity.
+
+EMAIL REQUIREMENTS
+
+- 80 to 140 words
+- professional and conversational
+- sound like a thoughtful local business-growth consultant
+- mention one legitimate observation from the audit
+- mention one specific opportunity worth investigating
+- do not claim an internal process is broken unless the audit proves it
+- do not exaggerate revenue impact
+- do not use fake urgency
+- do not use generic "AI agency" language
+- do not use unsupported negative claims
+- do not overwhelm them with the entire audit
+- offer to share the short audit or findings
+- use a low-pressure CTA
+- if a verified contact name exists, address that person naturally
+- if their role is known, subtly tailor the message to their likely perspective
+- do not mention where contact information came from
+
+SUBJECT REQUIREMENTS
+
+- concise
+- specific
+- professional
+- no clickbait
+- no ALL CAPS
+- avoid spammy wording
+
+Return only data matching the required JSON schema.
+`;
+
+    // --------------------------------------------------
+    // GENERATE OUTREACH
+    // --------------------------------------------------
+
+    console.log(
+      "GENERATING OUTREACH:",
+      business.name
+    );
 
     const response =
       await openai.responses.create({
         model: "gpt-5.6",
 
-        input: `
-You are the Outreach Agent for NOCO AI Growth.
-
-Create a concise personalized cold email for this audited HVAC prospect.
-
-BUSINESS
-Name: ${business.name}
-Website: ${business.website}
-City: ${business.city}
-Industry: ${business.industry}
-
-AUDIT SUMMARY
-${audit.executive_summary}
-
-RECOMMENDED SOLUTION
-${audit.recommended_solution}
-
-FULL AUDIT
-${JSON.stringify(audit.raw_audit)}
-
-GOAL
-
-Start a conversation with the business owner or decision-maker.
-
-RULES
-
-- 80 to 140 words
-- researched and specific
-- mention one legitimate observation
-- mention one opportunity worth investigating
-- do not claim certainty where evidence is incomplete
-- do not exaggerate revenue impact
-- do not use generic AI-agency language
-- do not imply that you know internal facts you cannot verify
-- offer to share the short audit
-- use a low-pressure call to action
-- professional but conversational
-
-Return only data matching the required schema.
-`,
+        input: prompt,
 
         text: {
           format: {
             type: "json_schema",
+
             name: "outreach_email",
+
             strict: true,
 
             schema: {
@@ -173,11 +301,16 @@ Return only data matching the required schema.
                 email: {
                   type: "string",
                 },
+
+                personalization_summary: {
+                  type: "string",
+                },
               },
 
               required: [
                 "subject",
                 "email",
+                "personalization_summary",
               ],
 
               additionalProperties: false,
@@ -186,26 +319,67 @@ Return only data matching the required schema.
         },
       });
 
+    console.log(
+      "OPENAI OUTREACH COMPLETE"
+    );
+
     if (!response.output_text) {
       throw new Error(
-        "OpenAI returned no outreach."
+        "OpenAI returned no outreach content."
       );
     }
 
-    const outreach =
-      JSON.parse(response.output_text);
+    let outreach: {
+      subject: string;
+      email: string;
+      personalization_summary: string;
+    };
 
-    // Store the generated outreach on the business
+    try {
+      outreach =
+        JSON.parse(
+          response.output_text
+        );
+    } catch {
+      console.error(
+        "INVALID OPENAI OUTREACH JSON:",
+        response.output_text
+      );
+
+      throw new Error(
+        "OpenAI returned invalid outreach JSON."
+      );
+    }
+
+    if (
+      !outreach.subject ||
+      !outreach.email
+    ) {
+      throw new Error(
+        "Generated outreach is missing subject or email."
+      );
+    }
+
+    // --------------------------------------------------
+    // SAVE DRAFT
+    // --------------------------------------------------
+
+    const now =
+      new Date().toISOString();
+
+    const outreachStatus =
+      business.contact_email
+        ? "queued"
+        : "ready";
+
     const {
-      data: updated,
+      data: updatedRows,
       error: updateError,
     } = await supabase
       .from("businesses")
       .update({
         outreach_status:
-          business.contact_email
-            ? "queued"
-            : "ready",
+          outreachStatus,
 
         outreach_subject:
           outreach.subject,
@@ -214,31 +388,71 @@ Return only data matching the required schema.
           outreach.email,
 
         outreach_generated_at:
-          new Date().toISOString(),
+          now,
+
+        updated_at:
+          now,
       })
-      .eq("id", businessId)
-      .select(
-        `
+      .eq(
+        "id",
+        businessId
+      )
+      .select(`
         id,
         name,
         contact_email,
+        contact_name,
+        contact_title,
+        contact_linkedin,
         outreach_status,
         outreach_subject,
         outreach_email,
         outreach_generated_at
-        `
-      )
-      .single();
+      `);
 
     if (updateError) {
       throw new Error(
-        updateError.message
+        `Outreach generated but could not be saved: ${updateError.message}`
       );
     }
 
+    if (
+      !updatedRows ||
+      updatedRows.length === 0
+    ) {
+      throw new Error(
+        "Outreach was generated, but no business row was updated."
+      );
+    }
+
+    const updated =
+      updatedRows[0];
+
+    console.log(
+      "OUTREACH SAVED:",
+      updated.outreach_status
+    );
+
+    // --------------------------------------------------
+    // SUCCESS
+    // --------------------------------------------------
+
     return NextResponse.json({
       success: true,
-      prospect: updated,
+
+      prospect:
+        updated,
+
+      personalization: {
+        contactName:
+          business.contact_name,
+
+        contactTitle:
+          business.contact_title,
+
+        summary:
+          outreach.personalization_summary,
+      },
     });
   } catch (error) {
     console.error(
@@ -249,12 +463,35 @@ Return only data matching the required schema.
     return NextResponse.json(
       {
         success: false,
+
         error:
           error instanceof Error
             ? error.message
             : "Unable to prepare outreach.",
       },
-      { status: 500 }
+      {
+        status: 500,
+      }
     );
   }
+}
+
+function firstNameFromFullName(
+  fullName?: string | null
+) {
+  if (!fullName) {
+    return null;
+  }
+
+  const cleaned =
+    fullName.trim();
+
+  if (!cleaned) {
+    return null;
+  }
+
+  return (
+    cleaned.split(/\s+/)[0] ||
+    null
+  );
 }
