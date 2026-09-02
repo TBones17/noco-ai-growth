@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -8,206 +9,492 @@ import {
 
 type Prospect = {
   id: string;
-  name: string;
+
+  business_name: string;
+
   website: string | null;
+
   city: string | null;
+
   state?: string | null;
+
   industry?: string | null;
 
-  status: string | null;
+  status?: string | null;
 
-  contact_email: string | null;
-  contact_name: string | null;
-  contact_title: string | null;
-  contact_linkedin: string | null;
+  audit_status?: string | null;
+
+  audit_id?: string | null;
+
+  top_opportunity?: string | null;
+
+  research_confidence?: number | null;
+
+  contact_email?: string | null;
+
+  contact_name?: string | null;
+
+  contact_title?: string | null;
+
+  contact_linkedin?: string | null;
+
+  contact_quality?: string | null;
+
+  contact_quality_reason?: string | null;
+
+  contact_source?: string | null;
+
+  contact_verified?: boolean | null;
 
   email_discovery_status?: string | null;
+
   email_discovery_checked_at?: string | null;
 
-  outreach_status: string | null;
-  outreach_subject: string | null;
-  outreach_email: string | null;
+  outreach_status?: string | null;
 
-  outreach_generated_at: string | null;
-  outreach_sent_at: string | null;
+  outreach_subject?: string | null;
 
-  next_follow_up_at: string | null;
+  outreach_email?: string | null;
+
+  outreach_generated_at?: string | null;
+
+  outreach_sent_at?: string | null;
+
+  next_follow_up_at?: string | null;
+
   last_contacted_at?: string | null;
 
   notes?: string | null;
 
-  do_not_contact: boolean | null;
+  do_not_contact?: boolean | null;
 
-  latestAudit?: {
-    id: string;
-    research_confidence?: number | null;
-  } | null;
-
-  topOpportunity?: {
-    title: string;
-    priority_score: number | null;
-  } | null;
+  created_at?: string | null;
 };
 
-function formatDate(value?: string | null) {
+type PipelineResult = {
+  success: boolean;
+
+  error?: string;
+
+  businessId?: string;
+
+  businessName?: string;
+
+  message?: string;
+
+  pipelineStatus?:
+    | "ready_to_send"
+    | "manual_review"
+    | "draft_ready"
+    | "already_sent"
+    | "suppressed";
+
+  readyToSend?: boolean;
+};
+
+function normalizeProspects(
+  data: any
+): Prospect[] {
+  if (Array.isArray(data)) {
+    return data;
+  }
+
+  if (
+    Array.isArray(
+      data?.prospects
+    )
+  ) {
+    return data.prospects;
+  }
+
+  if (
+    Array.isArray(
+      data?.businesses
+    )
+  ) {
+    return data.businesses;
+  }
+
+  if (
+    Array.isArray(
+      data?.data
+    )
+  ) {
+    return data.data;
+  }
+
+  return [];
+}
+
+function normalizeEmail(
+  value?: string | null
+) {
+  return (
+    value || ""
+  )
+    .trim()
+    .toLowerCase();
+}
+
+function formatDate(
+  value?: string | null
+) {
   if (!value) {
     return "—";
   }
 
   try {
-    return new Date(value).toLocaleString();
+    return new Date(
+      value
+    ).toLocaleString();
   } catch {
     return value;
   }
 }
 
-function statusLabel(status?: string | null) {
-  if (!status) {
-    return "Not Ready";
+function contactQualityLabel(
+  quality?: string | null
+) {
+  switch (
+    quality?.toUpperCase()
+  ) {
+    case "A":
+      return "Owner / Executive";
+
+    case "B":
+      return "Decision-Maker";
+
+    case "C":
+      return "Named Contact";
+
+    case "D":
+      return "General Inbox";
+
+    case "F":
+      return "Manual Review";
+
+    default:
+      return "Unscored";
+  }
+}
+
+function contactQualityClasses(
+  quality?: string | null
+) {
+  switch (
+    quality?.toUpperCase()
+  ) {
+    case "A":
+      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
+
+    case "B":
+      return "border-blue-500/40 bg-blue-500/10 text-blue-300";
+
+    case "C":
+      return "border-cyan-500/40 bg-cyan-500/10 text-cyan-300";
+
+    case "D":
+      return "border-amber-500/40 bg-amber-500/10 text-amber-300";
+
+    case "F":
+      return "border-red-500/40 bg-red-500/10 text-red-300";
+
+    default:
+      return "border-slate-700 bg-slate-800 text-slate-300";
+  }
+}
+
+function sourceLabel(
+  source?: string | null
+) {
+  switch (source) {
+    case "website":
+      return "Business Website";
+
+    case "prospeo":
+      return "Prospeo";
+
+    case "saved":
+      return "Saved Contact";
+
+    case "manual":
+      return "Manual Research";
+
+    case "none":
+      return "No Source";
+
+    default:
+      return source || "Unknown";
+  }
+}
+
+function statusLabel(
+  prospect: Prospect
+) {
+  if (
+    prospect.outreach_status ===
+    "sent"
+  ) {
+    return "Sent";
   }
 
-  return status
-    .split("_")
-    .map(
-      (word) =>
-        word.charAt(0).toUpperCase() +
-        word.slice(1)
-    )
-    .join(" ");
+  if (
+    prospect.email_discovery_status ===
+      "manual_review" &&
+    !prospect.contact_email
+  ) {
+    return "Manual Review";
+  }
+
+  if (
+    prospect.contact_email &&
+    prospect.outreach_email &&
+    prospect.outreach_subject
+  ) {
+    return "Ready to Send";
+  }
+
+  if (
+    prospect.contact_email
+  ) {
+    return "Contact Found";
+  }
+
+  if (
+    prospect.audit_status ===
+    "completed"
+  ) {
+    return "Audited";
+  }
+
+  return "Prospect";
+}
+
+function statusClasses(
+  prospect: Prospect
+) {
+  switch (
+    statusLabel(prospect)
+  ) {
+    case "Sent":
+      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
+
+    case "Ready to Send":
+      return "border-blue-500/30 bg-blue-500/10 text-blue-300";
+
+    case "Contact Found":
+      return "border-cyan-500/30 bg-cyan-500/10 text-cyan-300";
+
+    case "Manual Review":
+      return "border-red-500/30 bg-red-500/10 text-red-300";
+
+    case "Audited":
+      return "border-amber-500/30 bg-amber-500/10 text-amber-300";
+
+    default:
+      return "border-slate-700 bg-slate-800 text-slate-300";
+  }
 }
 
 export default function OutreachPage() {
-  const [prospects, setProspects] =
-    useState<Prospect[]>([]);
+  const [
+    prospects,
+    setProspects,
+  ] = useState<Prospect[]>(
+    []
+  );
 
-  const [loading, setLoading] =
-    useState(true);
+  const [
+    loading,
+    setLoading,
+  ] = useState(true);
 
-  const [error, setError] =
-    useState("");
+  const [
+    error,
+    setError,
+  ] = useState("");
 
   const [
     successMessage,
     setSuccessMessage,
   ] = useState("");
 
-  const [emails, setEmails] =
-    useState<Record<string, string>>({});
-
-  const [sendingId, setSendingId] =
-    useState<string | null>(null);
-
-  const [
-    preparingId,
-    setPreparingId,
-  ] = useState<string | null>(null);
-
-  const [
-    pipelineId,
-    setPipelineId,
-  ] = useState<string | null>(null);
-
-  const [
-    discoveringId,
-    setDiscoveringId,
-  ] = useState<string | null>(null);
-
-  const [
-    manualReviewId,
-    setManualReviewId,
-  ] = useState<string | null>(null);
-
   const [
     workingMessage,
     setWorkingMessage,
   ] = useState("");
 
-  async function loadProspects() {
-    setLoading(true);
-    setError("");
+  const [
+    emails,
+    setEmails,
+  ] = useState<
+    Record<string, string>
+  >({});
 
-    try {
-      const response =
-        await fetch(
-          "/api/prospects/list",
-          {
-            cache: "no-store",
+  const [
+    sendingId,
+    setSendingId,
+  ] = useState<
+    string | null
+  >(null);
+
+  const [
+    pipelineId,
+    setPipelineId,
+  ] = useState<
+    string | null
+  >(null);
+
+  const [
+    preparingId,
+    setPreparingId,
+  ] = useState<
+    string | null
+  >(null);
+
+  const [
+    discoveringId,
+    setDiscoveringId,
+  ] = useState<
+    string | null
+  >(null);
+
+  const [
+    savingManualId,
+    setSavingManualId,
+  ] = useState<
+    string | null
+  >(null);
+
+  // ==================================================
+  // LOAD
+  // ==================================================
+
+  const loadProspects =
+    useCallback(
+      async () => {
+        setLoading(true);
+
+        try {
+          const response =
+            await fetch(
+              "/api/prospects/list",
+              {
+                method:
+                  "GET",
+
+                cache:
+                  "no-store",
+              }
+            );
+
+          const responseText =
+            await response.text();
+
+          if (!responseText) {
+            throw new Error(
+              `Prospect list returned an empty response. HTTP ${response.status}`
+            );
           }
-        );
 
-      const responseText =
-        await response.text();
+          let data: any;
 
-      if (!responseText) {
-        throw new Error(
-          `Prospect list returned an empty response. HTTP ${response.status}`
-        );
-      }
+          try {
+            data =
+              JSON.parse(
+                responseText
+              );
+          } catch {
+            console.error(
+              "RAW OUTREACH PROSPECT RESPONSE:",
+              responseText
+            );
 
-      let data;
+            throw new Error(
+              `Prospect list returned invalid JSON. HTTP ${response.status}`
+            );
+          }
 
-      try {
-        data =
-          JSON.parse(responseText);
-      } catch {
-        throw new Error(
-          `Prospect list returned invalid JSON. HTTP ${response.status}`
-        );
-      }
+          if (
+            !response.ok ||
+            data?.success ===
+              false
+          ) {
+            throw new Error(
+              data?.error ||
+                `Unable to load outreach queue. HTTP ${response.status}`
+            );
+          }
 
-      if (
-        !response.ok ||
-        !data.success
-      ) {
-        throw new Error(
-          data.error ||
-            `Unable to load outreach queue. HTTP ${response.status}`
-        );
-      }
+          const loaded =
+            normalizeProspects(
+              data
+            );
 
-      const loaded:
-        Prospect[] =
-        data.prospects || [];
+          setProspects(
+            loaded
+          );
 
-      setProspects(loaded);
+          const emailValues:
+            Record<
+              string,
+              string
+            > = {};
 
-      const emailValues:
-        Record<string, string> = {};
+          for (
+            const prospect of
+              loaded
+          ) {
+            emailValues[
+              prospect.id
+            ] =
+              prospect.contact_email ||
+              "";
+          }
 
-      for (const prospect of loaded) {
-        emailValues[prospect.id] =
-          prospect.contact_email || "";
-      }
+          setEmails(
+            emailValues
+          );
+        } catch (err) {
+          console.error(
+            "LOAD OUTREACH ERROR:",
+            err
+          );
 
-      setEmails(emailValues);
-    } catch (err) {
-      console.error(
-        "LOAD PROSPECTS ERROR:",
-        err
-      );
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load outreach queue."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
+          setError(
+            err instanceof
+              Error
+              ? err.message
+              : "Unable to load outreach queue."
+          );
+        } finally {
+          setLoading(false);
+        }
+      },
+      []
+    );
 
   useEffect(() => {
     loadProspects();
-  }, []);
+  }, [loadProspects]);
+
+  // ==================================================
+  // FILTER TO AUDITED PROSPECTS
+  // ==================================================
 
   const outreachProspects =
     useMemo(() => {
       return prospects.filter(
         (prospect) =>
-          prospect.latestAudit &&
+          prospect.audit_status ===
+            "completed" &&
           !prospect.do_not_contact
       );
     }, [prospects]);
+
+  // ==================================================
+  // METRICS
+  // ==================================================
 
   const missingEmailCount =
     outreachProspects.filter(
@@ -221,15 +508,18 @@ export default function OutreachPage() {
     outreachProspects.filter(
       (prospect) =>
         prospect.email_discovery_status ===
-        "manual_review"
+          "manual_review" ||
+        prospect.contact_quality ===
+          "F"
     ).length;
 
   const readyCount =
     outreachProspects.filter(
       (prospect) =>
         Boolean(
-          prospect.outreach_email &&
-            prospect.contact_email
+          prospect.contact_email &&
+            prospect.outreach_subject &&
+            prospect.outreach_email
         ) &&
         prospect.outreach_status !==
           "sent"
@@ -242,15 +532,23 @@ export default function OutreachPage() {
         "sent"
     ).length;
 
+  // ==================================================
+  // PIPELINE
+  // ==================================================
+
   async function runPipeline(
     prospect: Prospect
   ) {
-    setPipelineId(prospect.id);
+    setPipelineId(
+      prospect.id
+    );
+
     setError("");
+
     setSuccessMessage("");
 
     setWorkingMessage(
-      `Preparing ${prospect.name}: finding contact and generating outreach...`
+      `Preparing ${prospect.business_name}...`
     );
 
     try {
@@ -258,38 +556,36 @@ export default function OutreachPage() {
         await fetch(
           "/api/prospects/pipeline",
           {
-            method: "POST",
+            method:
+              "POST",
+
             headers: {
               "Content-Type":
                 "application/json",
             },
+
             body:
-              JSON.stringify({
-                businessId:
-                  prospect.id,
-              }),
+              JSON.stringify(
+                {
+                  businessId:
+                    prospect.id,
+                }
+              ),
           }
         );
 
-      const responseText =
+      const text =
         await response.text();
 
-      if (!responseText) {
+      if (!text) {
         throw new Error(
           `Pipeline returned an empty response. HTTP ${response.status}`
         );
       }
 
-      let data;
-
-      try {
-        data =
-          JSON.parse(responseText);
-      } catch {
-        throw new Error(
-          `Pipeline returned invalid JSON. HTTP ${response.status}`
-        );
-      }
+      const data:
+        PipelineResult =
+        JSON.parse(text);
 
       if (
         !response.ok ||
@@ -301,25 +597,23 @@ export default function OutreachPage() {
         );
       }
 
-      if (
-        data.pipelineStatus ===
-        "ready_to_send"
-      ) {
-        setSuccessMessage(
-          `${prospect.name} is ready to send. Contact and outreach draft are prepared.`
-        );
-      } else if (
-        data.pipelineStatus ===
-        "manual_review"
-      ) {
-        setSuccessMessage(
-          `${prospect.name} has an outreach draft, but contact discovery needs manual review.`
-        );
-      } else {
-        setSuccessMessage(
-          `${prospect.name} pipeline completed.`
-        );
-      }
+      const name =
+        data.businessName ||
+        prospect.business_name;
+
+      setSuccessMessage(
+        data.message ||
+          (data.pipelineStatus ===
+          "ready_to_send"
+            ? `${name} is ready to send.`
+            : data.pipelineStatus ===
+              "manual_review"
+            ? `${name}: manual contact review required.`
+            : data.pipelineStatus ===
+              "already_sent"
+            ? `${name} has already been contacted.`
+            : `${name} pipeline completed.`)
+      );
 
       await loadProspects();
     } catch (err) {
@@ -334,89 +628,29 @@ export default function OutreachPage() {
           : "Unable to prepare prospect."
       );
     } finally {
-      setPipelineId(null);
-      setWorkingMessage("");
+      setPipelineId(
+        null
+      );
+
+      setWorkingMessage(
+        ""
+      );
     }
   }
 
-  async function prepareOutreach(
-    prospect: Prospect
-  ) {
-    setPreparingId(prospect.id);
-    setError("");
-    setSuccessMessage("");
-
-    setWorkingMessage(
-      `Generating outreach for ${prospect.name}...`
-    );
-
-    try {
-      const response =
-        await fetch(
-          "/api/prospects/prepare-outreach",
-          {
-            method: "POST",
-            headers: {
-              "Content-Type":
-                "application/json",
-            },
-            body:
-              JSON.stringify({
-                businessId:
-                  prospect.id,
-              }),
-          }
-        );
-
-      const responseText =
-        await response.text();
-
-      if (!responseText) {
-        throw new Error(
-          `Prepare Outreach returned an empty response. HTTP ${response.status}`
-        );
-      }
-
-      const data =
-        JSON.parse(responseText);
-
-      if (
-        !response.ok ||
-        !data.success
-      ) {
-        throw new Error(
-          data.error ||
-            "Unable to prepare outreach."
-        );
-      }
-
-      setSuccessMessage(
-        `Outreach prepared for ${prospect.name}.`
-      );
-
-      await loadProspects();
-    } catch (err) {
-      console.error(
-        "PREPARE OUTREACH ERROR:",
-        err
-      );
-
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to prepare outreach."
-      );
-    } finally {
-      setPreparingId(null);
-      setWorkingMessage("");
-    }
-  }
+  // ==================================================
+  // FIND CONTACT
+  // ==================================================
 
   async function discoverEmail(
     prospect: Prospect
   ) {
-    setDiscoveringId(prospect.id);
+    setDiscoveringId(
+      prospect.id
+    );
+
     setError("");
+
     setSuccessMessage("");
 
     try {
@@ -424,30 +658,37 @@ export default function OutreachPage() {
         await fetch(
           "/api/prospects/discover-email",
           {
-            method: "POST",
+            method:
+              "POST",
+
             headers: {
               "Content-Type":
                 "application/json",
             },
+
             body:
-              JSON.stringify({
-                businessId:
-                  prospect.id,
-              }),
+              JSON.stringify(
+                {
+                  businessId:
+                    prospect.id,
+                }
+              ),
           }
         );
 
-      const responseText =
+      const text =
         await response.text();
 
-      if (!responseText) {
+      if (!text) {
         throw new Error(
-          `Email discovery returned an empty response. HTTP ${response.status}`
+          `Contact discovery returned an empty response. HTTP ${response.status}`
         );
       }
 
       const data =
-        JSON.parse(responseText);
+        JSON.parse(
+          text
+        );
 
       if (
         !response.ok ||
@@ -459,16 +700,19 @@ export default function OutreachPage() {
         );
       }
 
-      if (data.found) {
+      if (
+        data.found
+      ) {
         setSuccessMessage(
-          `Contact found for ${prospect.name}: ${
-            data.contact?.email || ""
+          `Contact found for ${prospect.business_name}: ${
+            data.contact
+              ?.email || ""
           }`
         );
       } else {
         setSuccessMessage(
           data.message ||
-            `No verified contact was found for ${prospect.name}.`
+            `No usable contact was found for ${prospect.business_name}.`
         );
       }
 
@@ -485,57 +729,177 @@ export default function OutreachPage() {
           : "Unable to discover contact."
       );
     } finally {
-      setDiscoveringId(null);
+      setDiscoveringId(
+        null
+      );
     }
   }
 
-  async function markManualReview(
+  // ==================================================
+  // SAVE MANUAL CONTACT + PREPARE OUTREACH
+  // ==================================================
+
+  async function saveManualContact(
     prospect: Prospect
   ) {
-    const confirmed =
-      window.confirm(
-        `Mark ${prospect.name} for manual contact review?`
-      );
+    const recipient =
+      emails[prospect.id]?.trim();
 
-    if (!confirmed) {
+    if (!recipient) {
+      setError("Enter a recipient email address first.");
       return;
     }
 
-    setManualReviewId(prospect.id);
+    const emailPattern =
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!emailPattern.test(recipient)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+
+    setSavingManualId(prospect.id);
     setError("");
     setSuccessMessage("");
+    setWorkingMessage(
+      `Saving contact and preparing outreach for ${prospect.business_name}...`
+    );
+
+    try {
+      const saveResponse = await fetch(
+        "/api/prospects/manual-contact",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            businessId: prospect.id,
+            email: normalizeEmail(recipient),
+          }),
+        }
+      );
+
+      const saveText = await saveResponse.text();
+
+      if (!saveText) {
+        throw new Error(
+          `Save Manual Contact returned an empty response. HTTP ${saveResponse.status}`
+        );
+      }
+
+      const saveData = JSON.parse(saveText);
+
+      if (!saveResponse.ok || !saveData.success) {
+        throw new Error(
+          saveData.error || "Unable to save manual contact."
+        );
+      }
+
+      const prepareResponse = await fetch(
+        "/api/prospects/prepare-outreach",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            businessId: prospect.id,
+          }),
+        }
+      );
+
+      const prepareText = await prepareResponse.text();
+
+      if (!prepareText) {
+        throw new Error(
+          `Prepare Outreach returned an empty response. HTTP ${prepareResponse.status}`
+        );
+      }
+
+      const prepareData = JSON.parse(prepareText);
+
+      if (!prepareResponse.ok || !prepareData.success) {
+        throw new Error(
+          prepareData.error ||
+            "Contact was saved, but outreach could not be prepared."
+        );
+      }
+
+      setSuccessMessage(
+        `Manual contact saved and outreach prepared for ${prospect.business_name}.`
+      );
+
+      await loadProspects();
+    } catch (err) {
+      console.error("SAVE MANUAL CONTACT ERROR:", err);
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to save manual contact."
+      );
+    } finally {
+      setSavingManualId(null);
+      setWorkingMessage("");
+    }
+  }
+
+  // ==================================================
+  // REGENERATE DRAFT
+  // ==================================================
+
+  async function prepareOutreach(
+    prospect: Prospect
+  ) {
+    setPreparingId(
+      prospect.id
+    );
+
+    setError("");
+
+    setSuccessMessage("");
+
+    setWorkingMessage(
+      `Generating outreach for ${prospect.business_name}...`
+    );
 
     try {
       const response =
         await fetch(
-          "/api/prospects/status",
+          "/api/prospects/prepare-outreach",
           {
-            method: "POST",
+            method:
+              "POST",
+
             headers: {
               "Content-Type":
                 "application/json",
             },
+
             body:
-              JSON.stringify({
-                businessId:
-                  prospect.id,
-                emailDiscoveryStatus:
-                  "manual_review",
-              }),
+              JSON.stringify(
+                {
+                  businessId:
+                    prospect.id,
+                }
+              ),
           }
         );
 
-      const responseText =
+      const text =
         await response.text();
 
-      if (!responseText) {
+      if (!text) {
         throw new Error(
-          `Manual review update returned an empty response. HTTP ${response.status}`
+          `Prepare Outreach returned an empty response. HTTP ${response.status}`
         );
       }
 
       const data =
-        JSON.parse(responseText);
+        JSON.parse(
+          text
+        );
 
       if (
         !response.ok ||
@@ -543,30 +907,40 @@ export default function OutreachPage() {
       ) {
         throw new Error(
           data.error ||
-            "Unable to mark for manual review."
+            "Unable to prepare outreach."
         );
       }
 
       setSuccessMessage(
-        `${prospect.name} marked for manual review.`
+        `Outreach prepared for ${prospect.business_name}.`
       );
 
       await loadProspects();
     } catch (err) {
       console.error(
-        "MANUAL REVIEW ERROR:",
+        "PREPARE OUTREACH ERROR:",
         err
       );
 
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to mark for manual review."
+          : "Unable to prepare outreach."
       );
     } finally {
-      setManualReviewId(null);
+      setPreparingId(
+        null
+      );
+
+      setWorkingMessage(
+        ""
+      );
     }
   }
+
+  // ==================================================
+  // SEND EMAIL
+  // ==================================================
 
   async function sendEmail(
     prospect: Prospect
@@ -580,6 +954,7 @@ export default function OutreachPage() {
       setError(
         "Enter or discover a recipient email address first."
       );
+
       return;
     }
 
@@ -590,20 +965,198 @@ export default function OutreachPage() {
       setError(
         "Prepare the outreach email before sending."
       );
+
       return;
     }
 
-    const confirmed =
-      window.confirm(
-        `Send this outreach email to ${recipient}?\n\nBusiness: ${prospect.name}`
+    const savedEmail =
+      normalizeEmail(
+        prospect.contact_email
       );
 
-    if (!confirmed) {
+    const enteredEmail =
+      normalizeEmail(
+        recipient
+      );
+
+    const recipientWasEdited =
+      Boolean(
+        enteredEmail &&
+          enteredEmail !==
+            savedEmail
+      );
+
+    const quality =
+      prospect.contact_quality?.toUpperCase() ||
+      null;
+
+    const savedContactVerified =
+      Boolean(
+        prospect.contact_verified
+      );
+
+    const recipientVerified =
+      !recipientWasEdited &&
+      savedContactVerified;
+
+    // ----------------------------------------------
+    // Manual / changed recipient
+    // ----------------------------------------------
+
+    if (
+      recipientWasEdited
+    ) {
+      const confirmed =
+        window.confirm(
+          `You changed the recipient email for ${prospect.business_name}.\n\n` +
+            `New recipient: ${recipient}\n\n` +
+            `This email has NOT been independently verified by NOCO AI Growth.\n\n` +
+            `Send anyway?`
+        );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    // ----------------------------------------------
+    // Grade F
+    // ----------------------------------------------
+
+    else if (
+      quality === "F"
+    ) {
+      setError(
+        "This prospect requires manual contact review. Enter a different recipient email before sending."
+      );
+
       return;
     }
 
-    setSendingId(prospect.id);
+    // ----------------------------------------------
+    // Grade D
+    // ----------------------------------------------
+
+    else if (
+      quality === "D"
+    ) {
+      const confirmed =
+        window.confirm(
+          `CAUTION: Grade D contact.\n\n` +
+            `${recipient} appears to be a general business inbox rather than a named decision-maker.\n\n` +
+            `${
+              recipientVerified
+                ? "Mailbox: Verified"
+                : "Mailbox: Unverified"
+            }\n\n` +
+            `Send anyway?`
+        );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    // ----------------------------------------------
+    // Grade C
+    // ----------------------------------------------
+
+    else if (
+      quality === "C"
+    ) {
+      const confirmed =
+        window.confirm(
+          `Grade C contact.\n\n` +
+            `${recipient} is usable, but decision-making authority has not been confirmed.\n\n` +
+            `${
+              recipientVerified
+                ? "Mailbox: Verified"
+                : "Mailbox: Unverified"
+            }\n\n` +
+            `Send anyway?`
+        );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    // ----------------------------------------------
+    // A/B unverified
+    // ----------------------------------------------
+
+    else if (
+      (quality === "A" ||
+        quality === "B") &&
+      !recipientVerified
+    ) {
+      const confirmed =
+        window.confirm(
+          `${
+            quality === "A"
+              ? "Owner / executive contact"
+              : "Decision-maker contact"
+          }\n\n` +
+            `Recipient: ${recipient}\n\n` +
+            `The mailbox has not been independently verified.\n\n` +
+            `Send anyway?`
+        );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    // ----------------------------------------------
+    // Unscored
+    // ----------------------------------------------
+
+    else if (
+      !quality
+    ) {
+      const confirmed =
+        window.confirm(
+          `This contact has not been scored.\n\n` +
+            `Recipient: ${recipient}\n\n` +
+            `Send anyway?`
+        );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    // ----------------------------------------------
+    // Verified A/B
+    // ----------------------------------------------
+
+    else {
+      const confirmed =
+        window.confirm(
+          `Approve outreach to ${recipient}?\n\n` +
+            `Business: ${prospect.business_name}\n` +
+            `Contact: ${quality} · ${contactQualityLabel(
+              quality
+            )}\n` +
+            `${
+              recipientVerified
+                ? "Mailbox: Verified"
+                : "Mailbox: Unverified"
+            }\n\n` +
+            `Send email now?`
+        );
+
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    setSendingId(
+      prospect.id
+    );
+
     setError("");
+
     setSuccessMessage("");
 
     try {
@@ -611,36 +1164,46 @@ export default function OutreachPage() {
         await fetch(
           "/api/prospects/send-email",
           {
-            method: "POST",
+            method:
+              "POST",
+
             headers: {
               "Content-Type":
                 "application/json",
             },
+
             body:
-              JSON.stringify({
-                businessId:
-                  prospect.id,
-                to:
-                  recipient,
-                subject:
-                  prospect.outreach_subject,
-                message:
-                  prospect.outreach_email,
-              }),
+              JSON.stringify(
+                {
+                  businessId:
+                    prospect.id,
+
+                  to:
+                    recipient,
+
+                  subject:
+                    prospect.outreach_subject,
+
+                  message:
+                    prospect.outreach_email,
+                }
+              ),
           }
         );
 
-      const responseText =
+      const text =
         await response.text();
 
-      if (!responseText) {
+      if (!text) {
         throw new Error(
           `Send Email returned an empty response. HTTP ${response.status}`
         );
       }
 
       const data =
-        JSON.parse(responseText);
+        JSON.parse(
+          text
+        );
 
       if (
         !response.ok ||
@@ -669,14 +1232,20 @@ export default function OutreachPage() {
           : "Unable to send email."
       );
     } finally {
-      setSendingId(null);
+      setSendingId(
+        null
+      );
     }
   }
+
+  // ==================================================
+  // RENDER
+  // ==================================================
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
       <header className="border-b border-slate-800">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-xl font-bold">
               NOCO AI Growth
@@ -692,7 +1261,7 @@ export default function OutreachPage() {
               href="/"
               className="rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-800"
             >
-              Audit
+              Home
             </a>
 
             <a
@@ -723,74 +1292,72 @@ export default function OutreachPage() {
           </h2>
 
           <p className="mt-3 max-w-3xl text-slate-400">
-            Prepare a prospect in one click:
-            discover a contact, generate outreach,
-            review the draft and approve sending.
+            Review audited prospects, confirm contact quality,
+            inspect personalized outreach and approve each send.
           </p>
         </section>
 
+        {/* METRICS */}
+
         <section className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Audited
-            </p>
-            <p className="mt-2 text-4xl font-bold">
-              {outreachProspects.length}
-            </p>
-          </div>
+          <MetricCard
+            label="Audited"
+            value={
+              outreachProspects.length
+            }
+          />
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Missing Email
-            </p>
-            <p className="mt-2 text-4xl font-bold text-amber-400">
-              {missingEmailCount}
-            </p>
-          </div>
+          <MetricCard
+            label="Missing Email"
+            value={
+              missingEmailCount
+            }
+          />
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Manual Review
-            </p>
-            <p className="mt-2 text-4xl font-bold text-violet-400">
-              {manualReviewCount}
-            </p>
-          </div>
+          <MetricCard
+            label="Manual Review"
+            value={
+              manualReviewCount
+            }
+          />
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Ready to Send
-            </p>
-            <p className="mt-2 text-4xl font-bold text-blue-400">
-              {readyCount}
-            </p>
-          </div>
+          <MetricCard
+            label="Ready to Send"
+            value={
+              readyCount
+            }
+          />
 
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Sent
-            </p>
-            <p className="mt-2 text-4xl font-bold text-emerald-400">
-              {sentCount}
-            </p>
-          </div>
+          <MetricCard
+            label="Sent"
+            value={
+              sentCount
+            }
+          />
         </section>
 
         {workingMessage && (
           <div className="mt-6 rounded-xl border border-blue-500/30 bg-blue-500/10 p-5 text-blue-200">
-            {workingMessage}
+            {
+              workingMessage
+            }
           </div>
         )}
 
         {successMessage && (
           <div className="mt-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-emerald-300">
-            ✓ {successMessage}
+            ✓{" "}
+            {
+              successMessage
+            }
           </div>
         )}
 
         {error && (
           <div className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 p-5 text-red-300">
-            {error}
+            {
+              error
+            }
           </div>
         )}
 
@@ -798,23 +1365,65 @@ export default function OutreachPage() {
           <div className="py-20 text-center text-slate-400">
             Loading outreach queue...
           </div>
+        ) : outreachProspects.length ===
+          0 ? (
+          <div className="mt-8 rounded-2xl border border-dashed border-slate-700 bg-slate-900/50 p-12 text-center">
+            <h3 className="text-xl font-semibold">
+              No audited prospects in the queue
+            </h3>
+
+            <p className="mt-2 text-slate-400">
+              Prepare prospects first, then return here to
+              review outreach.
+            </p>
+          </div>
         ) : (
           <section className="mt-8 space-y-6">
             {outreachProspects.map(
-              (prospect) => {
+              (
+                prospect
+              ) => {
                 const sent =
                   prospect.outreach_status ===
                   "sent";
 
+                const savedContact =
+                  Boolean(
+                    prospect.contact_email
+                  );
+
+                const manualReviewNeeded =
+                  prospect.email_discovery_status ===
+                    "manual_review" &&
+                  !savedContact;
+
                 const hasDraft =
                   Boolean(
-                    prospect.outreach_email &&
+                    savedContact &&
+                      prospect.outreach_email &&
                       prospect.outreach_subject
                   );
 
-                const isPreparing =
-                  preparingId ===
-                  prospect.id;
+                const actualRecipient =
+                  emails[
+                    prospect.id
+                  ]?.trim() || "";
+
+                const hasRecipient =
+                  Boolean(
+                    actualRecipient
+                  );
+
+                const recipientWasEdited =
+                  Boolean(
+                    actualRecipient &&
+                      normalizeEmail(
+                        actualRecipient
+                      ) !==
+                        normalizeEmail(
+                          prospect.contact_email
+                        )
+                  );
 
                 const isPipelineRunning =
                   pipelineId ===
@@ -824,28 +1433,27 @@ export default function OutreachPage() {
                   discoveringId ===
                   prospect.id;
 
+                const isPreparing =
+                  preparingId ===
+                  prospect.id;
+
                 const isSending =
                   sendingId ===
                   prospect.id;
 
-                const isManualReview =
-                  manualReviewId ===
+                const isSavingManual =
+                  savingManualId ===
                   prospect.id;
-
-                const hasContact =
-                  Boolean(
-                    prospect.contact_email
-                  );
-
-                const needsManualReview =
-                  prospect.email_discovery_status ===
-                  "manual_review";
 
                 return (
                   <article
-                    key={prospect.id}
+                    key={
+                      prospect.id
+                    }
                     className="rounded-2xl border border-slate-800 bg-slate-900 p-7"
                   >
+                    {/* BUSINESS */}
+
                     <div className="flex flex-col justify-between gap-6 lg:flex-row">
                       <div>
                         <p className="text-xs font-semibold uppercase tracking-wider text-blue-400">
@@ -854,169 +1462,200 @@ export default function OutreachPage() {
                         </p>
 
                         <h3 className="mt-2 text-2xl font-bold">
-                          {prospect.name}
+                          {
+                            prospect.business_name
+                          }
                         </h3>
 
                         {prospect.website && (
                           <a
-                            href={prospect.website}
+                            href={
+                              prospect.website
+                            }
                             target="_blank"
                             rel="noreferrer"
                             className="mt-2 inline-block text-sm text-slate-400 hover:text-blue-400"
                           >
-                            {prospect.website}
+                            {
+                              prospect.website
+                            }
                           </a>
                         )}
 
-                        {prospect.topOpportunity && (
+                        {prospect.top_opportunity && (
                           <p className="mt-3 text-sm text-slate-400">
                             Top opportunity:{" "}
-                            {
-                              prospect
-                                .topOpportunity
-                                .title
-                            }
+                            <span className="text-slate-300">
+                              {
+                                prospect.top_opportunity
+                              }
+                            </span>
                           </p>
                         )}
                       </div>
 
-                      <span className="h-fit rounded-full bg-slate-800 px-4 py-2 text-sm">
-                        {statusLabel(
-                          prospect.outreach_status
-                        )}
+                      <span
+                        className={`h-fit rounded-full border px-4 py-2 text-sm font-semibold ${statusClasses(
+                          prospect
+                        )}`}
+                      >
+                        {
+                          statusLabel(
+                            prospect
+                          )
+                        }
                       </span>
                     </div>
 
-                    {!sent &&
-                      (!hasContact ||
-                        !hasDraft) && (
-                        <div className="mt-7 rounded-xl border border-blue-500/30 bg-blue-500/5 p-6">
-                          <p className="text-xs font-semibold uppercase tracking-wider text-blue-400">
-                            One-Click Automation
-                          </p>
-
-                          <h4 className="mt-2 text-xl font-bold">
-                            Prepare Prospect
-                          </h4>
-
-                          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-400">
-                            Automatically search for a
-                            contact and generate a
-                            personalized outreach draft.
-                            Nothing is sent without your
-                            approval.
-                          </p>
-
-                          <button
-                            onClick={() =>
-                              runPipeline(
-                                prospect
-                              )
-                            }
-                            disabled={
-                              Boolean(
-                                pipelineId
-                              ) ||
-                              Boolean(
-                                sendingId
-                              )
-                            }
-                            className="mt-5 rounded-lg bg-blue-600 px-6 py-3 font-semibold hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {isPipelineRunning
-                              ? "Preparing Prospect..."
-                              : "⚡ Prepare Prospect"}
-                          </button>
-                        </div>
-                      )}
+                    {/* AUDIT */}
 
                     <div className="mt-7 rounded-xl border border-slate-800 bg-slate-950 p-6">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-violet-400">
-                        Contact Discovery
+                      <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                        Audit
                       </p>
 
-                      {hasContact ? (
-                        <>
-                          <h4 className="mt-2 text-xl font-bold">
-                            {prospect.contact_name ||
-                              "Business Contact"}
-                          </h4>
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <span className="font-semibold text-emerald-300">
+                          Completed
+                        </span>
 
-                          {prospect.contact_title && (
-                            <p className="mt-1 text-sm text-slate-400">
-                              {prospect.contact_title}
-                            </p>
-                          )}
-
-                          <p className="mt-3 text-emerald-400">
-                            {prospect.contact_email}
-                          </p>
-
-                          {prospect.contact_linkedin && (
-                            <a
-                              href={prospect.contact_linkedin}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="mt-3 inline-block text-sm text-blue-400 hover:text-blue-300"
-                            >
-                              View LinkedIn →
-                            </a>
-                          )}
-                        </>
-                      ) : needsManualReview ? (
-                        <>
-                          <h4 className="mt-2 text-lg font-semibold text-violet-300">
-                            Manual review needed
-                          </h4>
-
-                          <p className="mt-2 text-sm leading-6 text-slate-400">
-                            Automated discovery did not
-                            produce a usable verified
-                            contact.
-                          </p>
-
-                          <div className="mt-4 flex flex-wrap gap-3">
-                            {prospect.website && (
-                              <a
-                                href={prospect.website}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold hover:bg-slate-800"
-                              >
-                                Open Website
-                              </a>
+                        {prospect.research_confidence !=
+                          null && (
+                          <span className="text-sm text-slate-500">
+                            Research confidence:{" "}
+                            {Math.round(
+                              prospect.research_confidence
                             )}
+                            %
+                          </span>
+                        )}
+                      </div>
+                    </div>
 
-                            <button
-                              onClick={() =>
-                                discoverEmail(
-                                  prospect
-                                )
-                              }
-                              disabled={
-                                isDiscovering
-                              }
-                              className="rounded-lg border border-violet-500/50 px-4 py-2 text-sm font-semibold text-violet-300 hover:bg-violet-500/10 disabled:opacity-50"
-                            >
-                              {isDiscovering
-                                ? "Retrying..."
-                                : "Retry Search"}
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <h4 className="mt-2 text-lg font-semibold">
-                            No verified contact yet
-                          </h4>
+                    {/* CONTACT */}
 
-                          <p className="mt-2 text-sm text-slate-400">
-                            Website and decision-maker
-                            discovery have not produced a
-                            saved contact yet.
+                    <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950 p-6">
+                      <div className="flex flex-col justify-between gap-5 lg:flex-row">
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-violet-400">
+                            Contact
                           </p>
 
-                          <div className="mt-5 flex flex-wrap gap-3">
+                          {savedContact ? (
+                            <>
+                              <div className="mt-3 flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`rounded-full border px-3 py-1 text-sm font-bold ${contactQualityClasses(
+                                    prospect.contact_quality
+                                  )}`}
+                                >
+                                  {prospect.contact_quality ||
+                                    "?"}
+                                </span>
+
+                                <span className="text-sm font-semibold text-slate-300">
+                                  {contactQualityLabel(
+                                    prospect.contact_quality
+                                  )}
+                                </span>
+
+                                {prospect.contact_verified ? (
+                                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-300">
+                                    Verified
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs text-amber-300">
+                                    Unverified
+                                  </span>
+                                )}
+                              </div>
+
+                              <h4 className="mt-4 text-xl font-bold">
+                                {prospect.contact_name ||
+                                  "Business Contact"}
+                              </h4>
+
+                              {prospect.contact_title && (
+                                <p className="mt-1 text-sm text-slate-400">
+                                  {
+                                    prospect.contact_title
+                                  }
+                                </p>
+                              )}
+
+                              <p className="mt-3 text-emerald-400">
+                                {
+                                  prospect.contact_email
+                                }
+                              </p>
+
+                              <div className="mt-3 text-xs text-slate-500">
+                                Source:{" "}
+                                {sourceLabel(
+                                  prospect.contact_source
+                                )}
+                              </div>
+
+                              {prospect.contact_quality_reason && (
+                                <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-400">
+                                  {
+                                    prospect.contact_quality_reason
+                                  }
+                                </p>
+                              )}
+
+                              {prospect.contact_linkedin && (
+                                <a
+                                  href={
+                                    prospect.contact_linkedin
+                                  }
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-3 inline-block text-sm text-blue-400 hover:text-blue-300"
+                                >
+                                  View LinkedIn →
+                                </a>
+                              )}
+                            </>
+                          ) : manualReviewNeeded ? (
+                            <>
+                              <div className="mt-3 flex items-center gap-2">
+                                <span className="rounded-full border border-red-500/40 bg-red-500/10 px-3 py-1 text-sm font-bold text-red-300">
+                                  F
+                                </span>
+
+                                <span className="text-sm font-semibold text-red-300">
+                                  Manual Review
+                                </span>
+                              </div>
+
+                              <h4 className="mt-4 text-lg font-semibold">
+                                No usable automated contact
+                              </h4>
+
+                              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
+                                Automated contact discovery did not
+                                produce a usable recipient. You may
+                                enter a manually researched address
+                                below.
+                              </p>
+                            </>
+                          ) : (
+                            <>
+                              <h4 className="mt-3 text-lg font-semibold">
+                                No contact yet
+                              </h4>
+
+                              <p className="mt-2 text-sm text-slate-400">
+                                Run contact discovery before preparing
+                                outreach.
+                              </p>
+                            </>
+                          )}
+                        </div>
+
+                        {!savedContact &&
+                          !sent && (
                             <button
                               onClick={() =>
                                 discoverEmail(
@@ -1026,37 +1665,19 @@ export default function OutreachPage() {
                               disabled={
                                 isDiscovering
                               }
-                              className="rounded-lg border border-violet-500/50 px-4 py-2 font-semibold text-violet-300 hover:bg-violet-500/10 disabled:opacity-50"
+                              className="h-fit rounded-lg border border-violet-500/50 px-4 py-2 font-semibold text-violet-300 hover:bg-violet-500/10 disabled:opacity-50"
                             >
                               {isDiscovering
                                 ? "Searching..."
-                                : "Find Contact Only"}
+                                : "Find Contact"}
                             </button>
-
-                            {prospect.email_discovery_status ===
-                              "not_found" && (
-                              <button
-                                onClick={() =>
-                                  markManualReview(
-                                    prospect
-                                  )
-                                }
-                                disabled={
-                                  isManualReview
-                                }
-                                className="rounded-lg border border-amber-500/40 px-4 py-2 font-semibold text-amber-300 hover:bg-amber-500/10 disabled:opacity-50"
-                              >
-                                {isManualReview
-                                  ? "Marking..."
-                                  : "Mark Manual Review"}
-                              </button>
-                            )}
-                          </div>
-                        </>
-                      )}
+                          )}
+                      </div>
                     </div>
 
-                    <div className="mt-7">
+                    {/* RECIPIENT */}
+
+                    <div className="mt-6">
                       <label className="text-sm font-semibold text-slate-400">
                         Recipient Email
                       </label>
@@ -1072,19 +1693,55 @@ export default function OutreachPage() {
                           sent ||
                           isSending
                         }
-                        onChange={(e) =>
+                        onChange={(
+                          event
+                        ) =>
                           setEmails(
-                            (current) => ({
+                            (
+                              current
+                            ) => ({
                               ...current,
+
                               [prospect.id]:
-                                e.target.value,
+                                event
+                                  .target
+                                  .value,
                             })
                           )
                         }
                         placeholder="owner@business.com"
                         className="mt-2 w-full max-w-xl rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none focus:border-blue-500 disabled:opacity-60"
                       />
+
+                      {recipientWasEdited && (
+                        <p className="mt-2 text-sm text-amber-400">
+                          ⚠ Manually changed recipient. This address
+                          will be treated as unverified.
+                        </p>
+                      )}
+
+                      {!sent &&
+                        manualReviewNeeded &&
+                        hasRecipient && (
+                          <button
+                            onClick={() =>
+                              saveManualContact(
+                                prospect
+                              )
+                            }
+                            disabled={
+                              isSavingManual
+                            }
+                            className="mt-4 rounded-lg bg-violet-600 px-5 py-3 font-semibold hover:bg-violet-500 disabled:opacity-50"
+                          >
+                            {isSavingManual
+                              ? "Saving & Preparing..."
+                              : "Save Contact & Prepare Outreach"}
+                          </button>
+                        )}
                     </div>
+
+                    {/* DRAFT */}
 
                     {hasDraft && (
                       <>
@@ -1094,7 +1751,9 @@ export default function OutreachPage() {
                           </p>
 
                           <div className="mt-2 rounded-xl border border-slate-800 bg-slate-950 p-4">
-                            {prospect.outreach_subject}
+                            {
+                              prospect.outreach_subject
+                            }
                           </div>
                         </div>
 
@@ -1104,16 +1763,39 @@ export default function OutreachPage() {
                           </p>
 
                           <div className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-5 leading-7">
-                            {prospect.outreach_email}
+                            {
+                              prospect.outreach_email
+                            }
                           </div>
                         </div>
                       </>
                     )}
 
+                    {/* ACTIONS */}
+
                     {!sent ? (
                       <div className="mt-7 flex flex-wrap gap-3">
+                        {!savedContact &&
+                          !manualReviewNeeded && (
+                            <button
+                              onClick={() =>
+                                runPipeline(
+                                  prospect
+                                )
+                              }
+                              disabled={
+                                isPipelineRunning
+                              }
+                              className="rounded-lg bg-blue-600 px-5 py-3 font-semibold hover:bg-blue-500 disabled:opacity-50"
+                            >
+                              {isPipelineRunning
+                                ? "Preparing..."
+                                : "Prepare Prospect"}
+                            </button>
+                          )}
+
                         {hasDraft &&
-                          hasContact && (
+                          hasRecipient && (
                             <button
                               onClick={() =>
                                 sendEmail(
@@ -1141,7 +1823,7 @@ export default function OutreachPage() {
                             disabled={
                               isPreparing
                             }
-                            className="rounded-lg border border-slate-700 px-5 py-3 font-semibold hover:bg-slate-800"
+                            className="rounded-lg border border-slate-700 px-5 py-3 font-semibold hover:bg-slate-800 disabled:opacity-50"
                           >
                             {isPreparing
                               ? "Regenerating..."
@@ -1178,5 +1860,30 @@ export default function OutreachPage() {
         )}
       </div>
     </main>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+}: {
+  label: string;
+
+  value: number;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <p className="text-sm text-slate-400">
+        {
+          label
+        }
+      </p>
+
+      <p className="mt-2 text-4xl font-bold">
+        {
+          value
+        }
+      </p>
+    </div>
   );
 }

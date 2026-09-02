@@ -30,15 +30,24 @@ type WebsiteEmailCandidate = {
   score: number;
 };
 
+type ContactQuality = {
+  grade: "A" | "B" | "C" | "D" | "F";
+  reason: string;
+};
+
 const MAX_PAGES = 6;
 const FETCH_TIMEOUT_MS = 8000;
 
-// Only enrich Prospeo contacts that meet this threshold.
 const MIN_DECISION_MAKER_SCORE = 50;
+
+// ==================================================
+// MAIN ROUTE
+// ==================================================
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+
     const { businessId } = body;
 
     if (!businessId) {
@@ -47,9 +56,15 @@ export async function POST(request: Request) {
           success: false,
           error: "businessId is required.",
         },
-        { status: 400 }
+        {
+          status: 400,
+        }
       );
     }
+
+    // --------------------------------------------------
+    // ENVIRONMENT
+    // --------------------------------------------------
 
     const supabaseUrl =
       process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -90,23 +105,42 @@ export async function POST(request: Request) {
         id,
         name,
         website,
+
         contact_email,
         contact_name,
         contact_title,
         contact_linkedin,
+        contact_quality,
+        contact_quality_reason,
+        contact_source,
+        contact_verified,
+
         outreach_status,
         outreach_email,
+
         do_not_contact,
+
         email_discovery_status,
         email_discovery_checked_at
       `)
       .eq("id", businessId)
-      .single();
+      .maybeSingle();
 
-    if (businessError || !business) {
+    if (businessError) {
       throw new Error(
-        businessError?.message ||
-          "Business not found."
+        `Unable to load business: ${businessError.message}`
+      );
+    }
+
+    if (!business) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Business not found.",
+        },
+        {
+          status: 404,
+        }
       );
     }
 
@@ -117,44 +151,135 @@ export async function POST(request: Request) {
           error:
             "This prospect is marked Do Not Contact.",
         },
-        { status: 400 }
+        {
+          status: 400,
+        }
       );
     }
 
     // --------------------------------------------------
-    // RETURN SAVED CONTACT WITHOUT SPENDING CREDITS
+    // EXISTING SAVED CONTACT
     // --------------------------------------------------
 
     if (business.contact_email) {
+      let quality:
+        ContactQuality;
+
+      // Existing contacts created before scoring was added
+      // get classified without spending another credit.
+      if (business.contact_quality) {
+        quality = {
+          grade:
+            business.contact_quality as
+              | "A"
+              | "B"
+              | "C"
+              | "D"
+              | "F",
+
+          reason:
+            business.contact_quality_reason ||
+            "Existing saved contact.",
+        };
+      } else {
+        quality =
+          classifySavedEmail(
+            business.contact_email,
+            business.contact_name,
+            business.contact_title,
+            Boolean(
+              business.contact_verified
+            )
+          );
+
+        const now =
+          new Date().toISOString();
+
+        await supabase
+          .from("businesses")
+          .update({
+            contact_quality:
+              quality.grade,
+
+            contact_quality_reason:
+              quality.reason,
+
+            contact_source:
+              business.contact_source ||
+              "saved",
+
+            contact_verified:
+              Boolean(
+                business.contact_verified
+              ),
+
+            updated_at:
+              now,
+          })
+          .eq(
+            "id",
+            businessId
+          );
+      }
+
       return NextResponse.json({
         success: true,
         found: true,
         cached: true,
-        source: "saved",
+        source:
+          business.contact_source ||
+          "saved",
 
         contact: {
-          email: business.contact_email,
-          name: business.contact_name,
-          title: business.contact_title,
-          linkedin: business.contact_linkedin,
+          email:
+            business.contact_email,
+
+          name:
+            business.contact_name,
+
+          title:
+            business.contact_title,
+
+          linkedin:
+            business.contact_linkedin,
+
+          quality:
+            quality.grade,
+
+          qualityReason:
+            quality.reason,
+
+          verified:
+            Boolean(
+              business.contact_verified
+            ),
         },
 
         message:
-          "This prospect already has a saved contact email.",
+          "This prospect already has a saved contact.",
       });
     }
 
+    // --------------------------------------------------
+    // WEBSITE REQUIRED
+    // --------------------------------------------------
+
     if (!business.website) {
-      await markDiscoveryResult(
+      await saveFailedDiscovery(
         supabase,
         businessId,
-        "not_found"
+        "No website is available for contact discovery."
       );
 
       return NextResponse.json({
         success: true,
         found: false,
         source: "none",
+
+        contact: {
+          quality: "F",
+          verified: false,
+        },
 
         message:
           "This prospect does not have a website.",
@@ -167,10 +292,10 @@ export async function POST(request: Request) {
       );
 
     if (!websiteUrl) {
-      await markDiscoveryResult(
+      await saveFailedDiscovery(
         supabase,
         businessId,
-        "not_found"
+        "The saved website could not be converted to a valid URL."
       );
 
       return NextResponse.json({
@@ -178,21 +303,26 @@ export async function POST(request: Request) {
         found: false,
         source: "none",
 
+        contact: {
+          quality: "F",
+          verified: false,
+        },
+
         message:
           "The prospect website is not a valid URL.",
       });
     }
 
     const domain =
-      new URL(
-        websiteUrl
-      ).hostname
-        .replace(/^www\./i, "")
-        .toLowerCase();
+      normalizeHostname(
+        new URL(
+          websiteUrl
+        ).hostname
+      );
 
-    // --------------------------------------------------
+    // ==================================================
     // STEP 1 — FREE WEBSITE DISCOVERY
-    // --------------------------------------------------
+    // ==================================================
 
     console.log(
       "WEBSITE EMAIL DISCOVERY:",
@@ -213,6 +343,12 @@ export async function POST(request: Request) {
         websiteResult.pageUrl
       );
 
+      const quality =
+        classifyWebsiteEmail(
+          websiteResult.email,
+          domain
+        );
+
       const now =
         new Date().toISOString();
 
@@ -231,6 +367,29 @@ export async function POST(request: Request) {
           contact_email:
             websiteResult.email,
 
+          contact_name:
+            null,
+
+          contact_title:
+            null,
+
+          contact_linkedin:
+            null,
+
+          contact_quality:
+            quality.grade,
+
+          contact_quality_reason:
+            quality.reason,
+
+          contact_source:
+            "website",
+
+          // We found it publicly, but did not perform
+          // mailbox verification.
+          contact_verified:
+            false,
+
           outreach_status:
             newOutreachStatus,
 
@@ -243,19 +402,28 @@ export async function POST(request: Request) {
           updated_at:
             now,
         })
-        .eq("id", businessId)
+        .eq(
+          "id",
+          businessId
+        )
         .select(`
           id,
           name,
+
           contact_email,
           contact_name,
           contact_title,
           contact_linkedin,
+          contact_quality,
+          contact_quality_reason,
+          contact_source,
+          contact_verified,
+
           outreach_status,
           email_discovery_status,
           email_discovery_checked_at
         `)
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         throw new Error(
@@ -272,39 +440,57 @@ export async function POST(request: Request) {
         contact: {
           email:
             websiteResult.email,
+
           name: null,
+
           title: null,
+
           linkedin: null,
+
+          quality:
+            quality.grade,
+
+          qualityReason:
+            quality.reason,
+
+          verified:
+            false,
         },
 
         websiteSource:
           websiteResult.pageUrl,
 
-        prospect: updated,
+        prospect:
+          updated,
 
         message:
           `Public business email found on ${business.name}'s website.`,
       });
     }
 
-    // --------------------------------------------------
+    // ==================================================
     // STEP 2 — PROSPEO FALLBACK
-    // --------------------------------------------------
+    // ==================================================
 
     if (!prospeoApiKey) {
-      await markDiscoveryResult(
+      await saveFailedDiscovery(
         supabase,
         businessId,
-        "not_found"
+        "No public website email was found and Prospeo is not configured."
       );
 
       return NextResponse.json({
         success: true,
         found: false,
-        source: "website",
+        source: "none",
+
+        contact: {
+          quality: "F",
+          verified: false,
+        },
 
         message:
-          `No public email was found on ${business.name}'s website. Prospeo is not configured.`,
+          `No public email was found on ${business.name}'s website and Prospeo is not configured.`,
       });
     }
 
@@ -327,19 +513,20 @@ export async function POST(request: Request) {
               prospeoApiKey,
           },
 
-          body: JSON.stringify({
-            page: 1,
+          body:
+            JSON.stringify({
+              page: 1,
 
-            filters: {
-              company: {
-                websites: {
-                  include: [
-                    domain,
-                  ],
+              filters: {
+                company: {
+                  websites: {
+                    include: [
+                      domain,
+                    ],
+                  },
                 },
               },
-            },
-          }),
+            }),
         }
       );
 
@@ -364,16 +551,21 @@ export async function POST(request: Request) {
       searchData?.error_code ===
         "NO_RESULTS"
     ) {
-      await markDiscoveryResult(
+      await saveFailedDiscovery(
         supabase,
         businessId,
-        "not_found"
+        "No website email or Prospeo contacts were found."
       );
 
       return NextResponse.json({
         success: true,
         found: false,
         source: "none",
+
+        contact: {
+          quality: "F",
+          verified: false,
+        },
 
         message:
           `No public website email or Prospeo contact was found for ${business.name}.`,
@@ -396,10 +588,10 @@ export async function POST(request: Request) {
       searchData?.results || [];
 
     if (results.length === 0) {
-      await markDiscoveryResult(
+      await saveFailedDiscovery(
         supabase,
         businessId,
-        "not_found"
+        "Prospeo returned no contacts."
       );
 
       return NextResponse.json({
@@ -407,13 +599,18 @@ export async function POST(request: Request) {
         found: false,
         source: "none",
 
+        contact: {
+          quality: "F",
+          verified: false,
+        },
+
         message:
           `No contacts were found for ${business.name}.`,
       });
     }
 
     // --------------------------------------------------
-    // SCORE + FILTER TO REAL DECISION-MAKERS
+    // QUALIFY DECISION-MAKERS BEFORE ENRICHMENT
     // --------------------------------------------------
 
     const ranked =
@@ -421,16 +618,20 @@ export async function POST(request: Request) {
         .filter(
           (result) =>
             Boolean(
-              result.person?.person_id
+              result.person
+                ?.person_id
             )
         )
-        .map((result) => ({
-          result,
-          score:
-            scoreContact(
-              result.person
-            ),
-        }))
+        .map(
+          (result) => ({
+            result,
+
+            score:
+              scoreContact(
+                result.person
+              ),
+          })
+        )
         .filter(
           (candidate) =>
             candidate.score >=
@@ -446,11 +647,13 @@ export async function POST(request: Request) {
       ranked.length
     );
 
-    if (ranked.length === 0) {
-      await markDiscoveryResult(
+    if (
+      ranked.length === 0
+    ) {
+      await saveFailedDiscovery(
         supabase,
         businessId,
-        "not_found"
+        "Prospeo returned people, but none met the decision-maker threshold."
       );
 
       return NextResponse.json({
@@ -458,19 +661,27 @@ export async function POST(request: Request) {
         found: false,
         source: "prospeo",
 
+        contact: {
+          quality: "F",
+          verified: false,
+        },
+
         message:
-          `Prospeo found people associated with ${business.name}, but none matched our decision-maker criteria. No Prospeo enrichment credits were used on technicians or low-priority contacts.`,
+          `Prospeo found people associated with ${business.name}, but none matched the decision-maker criteria.`,
       });
     }
 
+    // Only test the top few qualified people.
     const candidates =
       ranked.slice(0, 5);
 
     // --------------------------------------------------
-    // ONLY ENRICH QUALIFIED CONTACTS
+    // ENRICH QUALIFIED CONTACTS
     // --------------------------------------------------
 
-    for (const candidate of candidates) {
+    for (
+      const candidate of candidates
+    ) {
       const person =
         candidate.result.person;
 
@@ -481,9 +692,15 @@ export async function POST(request: Request) {
       console.log(
         "PROSPEO QUALIFIED CONTACT:",
         person.full_name ||
-          `${person.first_name || ""} ${person.last_name || ""}`.trim(),
+          buildFullName(
+            person.first_name,
+            person.last_name
+          ) ||
+          person.person_id,
+
         person.current_job_title ||
           "",
+
         "score:",
         candidate.score
       );
@@ -502,15 +719,16 @@ export async function POST(request: Request) {
                 prospeoApiKey,
             },
 
-            body: JSON.stringify({
-              only_verified_email:
-                true,
+            body:
+              JSON.stringify({
+                only_verified_email:
+                  true,
 
-              data: {
-                person_id:
-                  person.person_id,
-              },
-            }),
+                data: {
+                  person_id:
+                    person.person_id,
+                },
+              }),
           }
         );
 
@@ -537,7 +755,7 @@ export async function POST(request: Request) {
         enrichData?.error === true
       ) {
         console.log(
-          "NO VERIFIED EMAIL FOR QUALIFIED CONTACT:",
+          "NO VERIFIED EMAIL FOR:",
           person.full_name ||
             person.person_id
         );
@@ -581,14 +799,31 @@ export async function POST(request: Request) {
         );
 
       const contactTitle =
-        enrichedPerson?.current_job_title ||
+        enrichedPerson
+          ?.current_job_title ||
         person.current_job_title ||
         null;
 
       const contactLinkedin =
-        enrichedPerson?.linkedin_url ||
+        enrichedPerson
+          ?.linkedin_url ||
         person.linkedin_url ||
         null;
+
+      const quality =
+        classifyVerifiedPerson(
+          contactTitle,
+          candidate.score
+        );
+
+      console.log(
+        "VERIFIED PROSPEO CONTACT:",
+        contactName,
+        contactTitle,
+        discoveredEmail,
+        "quality:",
+        quality.grade
+      );
 
       const now =
         new Date().toISOString();
@@ -617,6 +852,18 @@ export async function POST(request: Request) {
           contact_linkedin:
             contactLinkedin,
 
+          contact_quality:
+            quality.grade,
+
+          contact_quality_reason:
+            quality.reason,
+
+          contact_source:
+            "prospeo",
+
+          contact_verified:
+            true,
+
           outreach_status:
             newOutreachStatus,
 
@@ -629,19 +876,28 @@ export async function POST(request: Request) {
           updated_at:
             now,
         })
-        .eq("id", businessId)
+        .eq(
+          "id",
+          businessId
+        )
         .select(`
           id,
           name,
+
           contact_email,
           contact_name,
           contact_title,
           contact_linkedin,
+          contact_quality,
+          contact_quality_reason,
+          contact_source,
+          contact_verified,
+
           outreach_status,
           email_discovery_status,
           email_discovery_checked_at
         `)
-        .single();
+        .maybeSingle();
 
       if (updateError) {
         throw new Error(
@@ -668,33 +924,46 @@ export async function POST(request: Request) {
           linkedin:
             contactLinkedin,
 
-          emailStatus,
+          verified:
+            true,
+
+          quality:
+            quality.grade,
+
+          qualityReason:
+            quality.reason,
 
           rankingScore:
             candidate.score,
         },
 
-        prospect: updated,
+        prospect:
+          updated,
 
         message:
-          `Verified decision-maker found for ${business.name}.`,
+          `Verified ${quality.grade}-quality contact found for ${business.name}.`,
       });
     }
 
-    // --------------------------------------------------
-    // QUALIFIED PEOPLE EXISTED, BUT NONE HAD VERIFIED EMAIL
-    // --------------------------------------------------
+    // ==================================================
+    // NOTHING FOUND
+    // ==================================================
 
-    await markDiscoveryResult(
+    await saveFailedDiscovery(
       supabase,
       businessId,
-      "not_found"
+      "Qualified decision-makers were identified, but no verified email was available."
     );
 
     return NextResponse.json({
       success: true,
       found: false,
       source: "prospeo",
+
+      contact: {
+        quality: "F",
+        verified: false,
+      },
 
       message:
         `Prospeo found qualified decision-makers for ${business.name}, but none had a verified email available.`,
@@ -722,13 +991,197 @@ export async function POST(request: Request) {
 }
 
 // ==================================================
+// CONTACT QUALITY
+// ==================================================
+
+function classifyVerifiedPerson(
+  title?: string | null,
+  decisionMakerScore = 0
+): ContactQuality {
+  const text =
+    (
+      title ||
+      ""
+    ).toLowerCase();
+
+  if (
+    text.includes("owner") ||
+    text.includes("founder") ||
+    text.includes("president") ||
+    text.includes(
+      "chief executive"
+    ) ||
+    /\bceo\b/.test(text) ||
+    text.includes(
+      "managing member"
+    ) ||
+    text.includes(
+      "managing partner"
+    )
+  ) {
+    return {
+      grade: "A",
+
+      reason:
+        "Verified email for a senior owner/executive decision-maker.",
+    };
+  }
+
+  if (
+    text.includes(
+      "general manager"
+    ) ||
+    text.includes(
+      "operations manager"
+    ) ||
+    text.includes(
+      "office manager"
+    ) ||
+    text.includes(
+      "marketing manager"
+    ) ||
+    text.includes(
+      "marketing director"
+    ) ||
+    text.includes(
+      "director of marketing"
+    ) ||
+    decisionMakerScore >=
+      MIN_DECISION_MAKER_SCORE
+  ) {
+    return {
+      grade: "B",
+
+      reason:
+        "Verified email for a qualified manager or business decision-maker.",
+    };
+  }
+
+  return {
+    grade: "C",
+
+    reason:
+      "Verified named business contact, but senior decision-making authority is unclear.",
+  };
+}
+
+function classifyWebsiteEmail(
+  email: string,
+  companyDomain: string
+): ContactQuality {
+  const [
+    localPart,
+    emailDomain,
+  ] = email
+    .toLowerCase()
+    .split("@");
+
+  const sameDomain =
+    normalizeHostname(
+      emailDomain || ""
+    ) ===
+    normalizeHostname(
+      companyDomain
+    );
+
+  if (
+    !sameDomain
+  ) {
+    return {
+      grade: "D",
+
+      reason:
+        "Public business email was found, but it uses a third-party email domain and was not independently verified.",
+    };
+  }
+
+  if (
+    localPart &&
+    GENERIC_LOCAL_PARTS.has(
+      localPart
+    )
+  ) {
+    return {
+      grade: "D",
+
+      reason:
+        "Public company inbox found on the business website; useful for outreach but not tied to a named decision-maker.",
+    };
+  }
+
+  return {
+    grade: "C",
+
+    reason:
+      "Named or non-generic company-domain email found publicly on the business website, but mailbox ownership was not independently verified.",
+  };
+}
+
+function classifySavedEmail(
+  email: string,
+  contactName?: string | null,
+  contactTitle?: string | null,
+  verified = false
+): ContactQuality {
+  if (
+    verified &&
+    contactTitle
+  ) {
+    return classifyVerifiedPerson(
+      contactTitle,
+      50
+    );
+  }
+
+  const localPart =
+    email
+      .split("@")[0]
+      ?.toLowerCase();
+
+  if (
+    localPart &&
+    GENERIC_LOCAL_PARTS.has(
+      localPart
+    )
+  ) {
+    return {
+      grade: "D",
+
+      reason:
+        "Saved generic business inbox; not tied to a known decision-maker.",
+    };
+  }
+
+  if (contactName) {
+    return {
+      grade: verified
+        ? "B"
+        : "C",
+
+      reason: verified
+        ? "Saved verified named business contact."
+        : "Saved named business contact that has not been independently verified.",
+    };
+  }
+
+  return {
+    grade: "C",
+
+    reason:
+      "Saved non-generic business email; decision-maker identity is not confirmed.",
+  };
+}
+
+// ==================================================
 // WEBSITE DISCOVERY
 // ==================================================
 
 async function discoverFromWebsite(
   websiteUrl: string,
   companyDomain: string
-): Promise<WebsiteEmailCandidate | null> {
+): Promise<
+  WebsiteEmailCandidate | null
+> {
   try {
     const homepage =
       await fetchHtml(
@@ -739,16 +1192,15 @@ async function discoverFromWebsite(
       return null;
     }
 
-    const pages:
-      Array<{
-        url: string;
-        html: string;
-      }> = [
-        {
-          url: websiteUrl,
-          html: homepage,
-        },
-      ];
+    const pages: Array<{
+      url: string;
+      html: string;
+    }> = [
+      {
+        url: websiteUrl,
+        html: homepage,
+      },
+    ];
 
     const candidateLinks =
       extractUsefulLinks(
@@ -757,10 +1209,11 @@ async function discoverFromWebsite(
       );
 
     for (
-      const link of candidateLinks.slice(
-        0,
-        MAX_PAGES - 1
-      )
+      const link of
+        candidateLinks.slice(
+          0,
+          MAX_PAGES - 1
+        )
     ) {
       const html =
         await fetchHtml(
@@ -779,13 +1232,17 @@ async function discoverFromWebsite(
       WebsiteEmailCandidate[] =
       [];
 
-    for (const page of pages) {
+    for (
+      const page of pages
+    ) {
       const emails =
         extractEmails(
           page.html
         );
 
-      for (const email of emails) {
+      for (
+        const email of emails
+      ) {
         const score =
           scoreWebsiteEmail(
             email,
@@ -840,7 +1297,8 @@ async function discoverFromWebsite(
       [...unique.values()].sort(
         (a, b) =>
           b.score - a.score
-      )[0] || null
+      )[0] ||
+      null
     );
   } catch (error) {
     console.error(
@@ -996,7 +1454,11 @@ function extractUsefulLinks(
       }
 
       const text =
-        `${url.pathname} ${url.search}`.toLowerCase();
+        `${
+          url.pathname
+        } ${
+          url.search
+        }`.toLowerCase();
 
       if (
         usefulWords.some(
@@ -1018,7 +1480,9 @@ function extractUsefulLinks(
   }
 
   return [
-    ...new Set(links),
+    ...new Set(
+      links
+    ),
   ];
 }
 
@@ -1071,22 +1535,15 @@ function scoreWebsiteEmail(
   let score = 0;
 
   const normalizedCompanyDomain =
-    companyDomain
-      .replace(
-        /^www\./,
-        ""
-      )
-      .toLowerCase();
+    normalizeHostname(
+      companyDomain
+    );
 
   const normalizedEmailDomain =
-    emailDomain
-      .replace(
-        /^www\./,
-        ""
-      )
-      .toLowerCase();
+    normalizeHostname(
+      emailDomain
+    );
 
-  // Strongly favor first-party company-domain addresses.
   if (
     normalizedEmailDomain ===
     normalizedCompanyDomain
@@ -1096,7 +1553,6 @@ function scoreWebsiteEmail(
     score -= 40;
   }
 
-  // Named addresses are often useful.
   if (
     /^[a-z]+([._-][a-z]+)?$/.test(
       localPart
@@ -1250,10 +1706,13 @@ const GENERIC_LOCAL_PARTS =
     "admin",
     "help",
     "customerservice",
+    "customer.service",
+    "dispatch",
+    "booking",
   ]);
 
 // ==================================================
-// STRICT PROSPEO DECISION-MAKER SCORING
+// PROSPEO DECISION-MAKER SCORING
 // ==================================================
 
 function scoreContact(
@@ -1393,7 +1852,6 @@ function scoreContact(
     score += 50;
   }
 
-  // Generic roles don't automatically qualify.
   if (
     text.includes(
       "director"
@@ -1416,15 +1874,13 @@ function scoreContact(
 }
 
 // ==================================================
-// HELPERS
+// FAILED DISCOVERY
 // ==================================================
 
-async function markDiscoveryResult(
+async function saveFailedDiscovery(
   supabase: any,
   businessId: string,
-  status:
-    | "found"
-    | "not_found"
+  reason: string
 ) {
   const now =
     new Date().toISOString();
@@ -1433,8 +1889,20 @@ async function markDiscoveryResult(
     await supabase
       .from("businesses")
       .update({
+        contact_quality:
+          "F",
+
+        contact_quality_reason:
+          reason,
+
+        contact_source:
+          "none",
+
+        contact_verified:
+          false,
+
         email_discovery_status:
-          status,
+          "not_found",
 
         email_discovery_checked_at:
           now,
@@ -1449,11 +1917,15 @@ async function markDiscoveryResult(
 
   if (error) {
     console.error(
-      "DISCOVERY STATUS UPDATE FAILED:",
+      "FAILED DISCOVERY STATUS UPDATE ERROR:",
       error
     );
   }
 }
+
+// ==================================================
+// URL + SECURITY HELPERS
+// ==================================================
 
 function normalizeWebsiteUrl(
   website: string

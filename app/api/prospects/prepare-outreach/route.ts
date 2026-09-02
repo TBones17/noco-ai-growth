@@ -9,7 +9,6 @@ const openai = new OpenAI({
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-
     const { businessId } = body;
 
     if (!businessId) {
@@ -57,7 +56,7 @@ export async function POST(request: Request) {
     );
 
     // --------------------------------------------------
-    // LOAD BUSINESS
+    // 1. LOAD BUSINESS
     // --------------------------------------------------
 
     const {
@@ -76,6 +75,10 @@ export async function POST(request: Request) {
         contact_name,
         contact_title,
         contact_linkedin,
+        contact_quality,
+        contact_quality_reason,
+        contact_source,
+        contact_verified,
         outreach_status,
         do_not_contact
       `)
@@ -92,17 +95,11 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          error:
-            "Business not found.",
+          error: "Business not found.",
         },
         { status: 404 }
       );
     }
-
-    console.log(
-      "BUSINESS LOADED:",
-      business.name
-    );
 
     if (business.do_not_contact) {
       return NextResponse.json(
@@ -115,8 +112,13 @@ export async function POST(request: Request) {
       );
     }
 
+    console.log(
+      "BUSINESS LOADED:",
+      business.name
+    );
+
     // --------------------------------------------------
-    // LOAD LATEST AUDIT
+    // 2. LOAD LATEST AUDIT
     // --------------------------------------------------
 
     const {
@@ -169,7 +171,7 @@ export async function POST(request: Request) {
     );
 
     // --------------------------------------------------
-    // CONTACT CONTEXT
+    // 3. CONTACT CONTEXT
     // --------------------------------------------------
 
     const contactFirstName =
@@ -177,40 +179,62 @@ export async function POST(request: Request) {
         business.contact_name
       );
 
+    const hasNamedContact =
+      Boolean(
+        business.contact_name &&
+        contactFirstName
+      );
+
     const contactContext =
-      business.contact_name
+      hasNamedContact
         ? `
 KNOWN CONTACT
 
 Name: ${business.contact_name}
-First Name: ${contactFirstName || "Unknown"}
+First Name: ${contactFirstName}
 Title: ${business.contact_title || "Unknown"}
 Email: ${business.contact_email || "Unknown"}
-LinkedIn: ${business.contact_linkedin || "Unknown"}
+Contact Quality: ${business.contact_quality || "Unknown"}
+Verified Email: ${business.contact_verified ? "Yes" : "No"}
 
-Personalize the outreach for this person when appropriate.
-Use the first name naturally if it is confidently available.
-Do not invent facts about the person.
+Address the recipient by first name.
+
+Do not invent anything about this person.
+Do not mention how their contact information was found.
 `
         : `
 KNOWN CONTACT
 
-No verified decision-maker has been identified yet.
+No named decision-maker has been confidently identified.
 
-Do not invent a person's name or role.
-Use a professional greeting that works without a named recipient.
+Recipient Email:
+${business.contact_email || "Unknown"}
+
+Use a natural company-level greeting such as:
+
+Hi ${business.name} team,
+
+Do NOT invent a person's name.
 `;
 
     // --------------------------------------------------
-    // BUILD PROMPT
+    // 4. BUILD OUTREACH PROMPT
     // --------------------------------------------------
 
     const prompt = `
-You are the Outreach Agent for NOCO AI Growth.
+You write highly personalized cold emails for NOCO AI Growth.
 
-Create a concise personalized cold email for this audited local business prospect.
+NOCO AI Growth helps local service businesses improve lead conversion, follow-up, customer reactivation, and sales processes using practical automation.
 
+Your job is NOT to write a sales pitch.
+
+Your job is to start a genuine conversation with this business.
+
+The recipient should feel that a real person researched their company and noticed one specific opportunity that may help them generate or recover more revenue.
+
+--------------------------------------------------
 BUSINESS
+--------------------------------------------------
 
 Name: ${business.name}
 Website: ${business.website || "Unknown"}
@@ -220,55 +244,249 @@ Industry: ${business.industry || "Unknown"}
 
 ${contactContext}
 
+--------------------------------------------------
 AUDIT SUMMARY
+--------------------------------------------------
 
 ${audit.executive_summary || "No executive summary available."}
 
+--------------------------------------------------
 RECOMMENDED SOLUTION
+--------------------------------------------------
 
 ${audit.recommended_solution || "No recommended solution available."}
 
+--------------------------------------------------
 FULL AUDIT
+--------------------------------------------------
 
 ${JSON.stringify(audit.raw_audit || {})}
 
-GOAL
+--------------------------------------------------
+PRIMARY OBJECTIVE
+--------------------------------------------------
 
-Start a conversation with the business owner or decision-maker about one specific, evidence-supported growth opportunity.
+Write a short cold email designed to earn a reply.
 
-EMAIL REQUIREMENTS
+Do NOT try to sell NOCO AI Growth in the first email.
 
-- 80 to 140 words
-- professional and conversational
-- sound like a thoughtful local business-growth consultant
-- mention one legitimate observation from the audit
-- mention one specific opportunity worth investigating
-- do not claim an internal process is broken unless the audit proves it
-- do not exaggerate revenue impact
-- do not use fake urgency
-- do not use generic "AI agency" language
-- do not use unsupported negative claims
-- do not overwhelm them with the entire audit
-- offer to share the short audit or findings
-- use a low-pressure CTA
-- if a verified contact name exists, address that person naturally
-- if their role is known, subtly tailor the message to their likely perspective
-- do not mention where contact information came from
+Do NOT explain everything we could do.
 
-SUBJECT REQUIREMENTS
+Choose ONE compelling opportunity from the audit.
 
+Prefer opportunities connected to:
+
+- missed leads
+- slow lead response
+- abandoned inquiries
+- unsold estimates
+- online booking friction
+- quote follow-up
+- customer reactivation
+- maintenance-plan conversion
+- after-hours leads
+- lost revenue
+- conversion improvement
+
+Only use an opportunity when the audit provides reasonable evidence for it.
+
+If the audit does not prove that something is broken, frame it as an opportunity or question rather than a factual problem.
+
+--------------------------------------------------
+WRITING STYLE
+--------------------------------------------------
+
+The email should sound like it was personally written by Tyler, the founder of a small Northern Colorado business.
+
+Write like a knowledgeable local business owner reaching out to another business owner.
+
+The tone should be:
+
+- personal
 - concise
-- specific
-- professional
-- no clickbait
-- no ALL CAPS
-- avoid spammy wording
+- confident
+- curious
+- helpful
+- conversational
+
+It should NOT sound like:
+
+- a marketing agency
+- an AI-generated email
+- a corporate salesperson
+- a consultant delivering a report
+- a mass-email campaign
+
+Avoid buzzwords.
+
+Avoid phrases like:
+
+- leverage AI
+- unlock growth
+- optimize your business
+- maximize ROI
+- cutting-edge
+- revolutionary
+- transform your business
+- synergy
+- streamline operations
+
+--------------------------------------------------
+EMAIL STRUCTURE
+--------------------------------------------------
+
+Target approximately 70-115 words.
+
+Use short paragraphs.
+
+Ideal structure:
+
+1. Natural greeting.
+
+2. One sentence showing that we actually looked at the business.
+
+3. Mention ONE specific observation or opportunity.
+
+4. Briefly connect that opportunity to more booked work, recovered leads, or revenue when supported by the audit.
+
+5. End with a very easy question.
+
+Good CTA examples:
+
+"Would it be useful if I sent over what I found?"
+
+"Want me to send over the couple things I noticed?"
+
+"Would you be open to seeing what I found?"
+
+"Happy to send it over if it would be useful."
+
+Do not ask for a meeting.
+
+Do not ask them to book a call.
+
+Do not include a calendar link.
+
+Do not include multiple questions.
+
+--------------------------------------------------
+PERSONALIZATION RULES
+--------------------------------------------------
+
+Use specific evidence from THIS business.
+
+Good personalization:
+
+"I noticed you offer 24/7 service and online booking..."
+
+"I was looking through your site and noticed..."
+
+"I saw you have a maintenance program..."
+
+"I noticed you're serving both Fort Collins and Loveland..."
+
+Bad personalization:
+
+"I came across your company."
+
+"I hope this email finds you well."
+
+"I wanted to reach out."
+
+"We help businesses like yours."
+
+Never fabricate:
+
+- revenue
+- customer counts
+- lead volume
+- conversion rates
+- response times
+- internal workflows
+- CRM usage
+- staffing problems
+- missed calls
+- lost leads
+
+unless explicitly supported by the audit.
+
+--------------------------------------------------
+SUBJECT LINE
+--------------------------------------------------
+
+Keep the subject approximately 3-7 words.
+
+It should feel like a normal person wrote it.
+
+Prefer referencing the specific opportunity.
+
+Examples of the STYLE:
+
+"Quick thought on your booking flow"
+
+"Question about your estimates"
+
+"Your after-hours leads"
+
+"Thought on your maintenance plan"
+
+Do NOT copy these unless they actually fit the business.
+
+No clickbait.
+
+No emojis.
+
+No ALL CAPS.
+
+No fake urgency.
+
+Avoid words such as:
+
+FREE
+URGENT
+GUARANTEED
+MONEY
+OFFER
+SALE
+
+--------------------------------------------------
+SIGNATURE
+--------------------------------------------------
+
+End the email exactly with:
+
+Best,
+Tyler
+NOCO AI Growth
+
+Do not add a website.
+
+Do not add a phone number.
+
+Do not add additional promotional language.
+
+--------------------------------------------------
+FINAL QUALITY CHECK
+--------------------------------------------------
+
+Before returning the email, silently check:
+
+1. Does this sound like Tyler personally researched the company?
+2. Is there only ONE main opportunity?
+3. Is every factual claim supported by the audit?
+4. Is the email easy to skim?
+5. Is there one low-pressure CTA?
+6. Does it avoid sounding like a sales template?
+7. Would a local HVAC owner understand the potential business value immediately?
+8. Did you avoid claiming that something is broken unless the audit proves it?
+
+If any answer is no, rewrite it before returning.
 
 Return only data matching the required JSON schema.
 `;
 
     // --------------------------------------------------
-    // GENERATE OUTREACH
+    // 5. GENERATE OUTREACH
     // --------------------------------------------------
 
     console.log(
@@ -361,7 +579,21 @@ Return only data matching the required JSON schema.
     }
 
     // --------------------------------------------------
-    // SAVE DRAFT
+    // 6. BASIC OUTPUT CLEANUP
+    // --------------------------------------------------
+
+    outreach.subject =
+      outreach.subject.trim();
+
+    outreach.email =
+      outreach.email.trim();
+
+    outreach.personalization_summary =
+      outreach.personalization_summary?.trim() ||
+      "Personalized from the prospect audit.";
+
+    // --------------------------------------------------
+    // 7. SAVE DRAFT
     // --------------------------------------------------
 
     const now =
@@ -404,6 +636,8 @@ Return only data matching the required JSON schema.
         contact_name,
         contact_title,
         contact_linkedin,
+        contact_quality,
+        contact_verified,
         outreach_status,
         outreach_subject,
         outreach_email,
@@ -434,7 +668,7 @@ Return only data matching the required JSON schema.
     );
 
     // --------------------------------------------------
-    // SUCCESS
+    // 8. SUCCESS
     // --------------------------------------------------
 
     return NextResponse.json({
@@ -449,6 +683,12 @@ Return only data matching the required JSON schema.
 
         contactTitle:
           business.contact_title,
+
+        contactQuality:
+          business.contact_quality,
+
+        contactVerified:
+          business.contact_verified,
 
         summary:
           outreach.personalization_summary,

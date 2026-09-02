@@ -1,513 +1,453 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 type Prospect = {
   id: string;
-  name: string;
+
+  business_name: string;
+
   website: string | null;
+
   city: string | null;
-  state: string | null;
+
+  state?: string | null;
+
   industry: string | null;
-  status: string | null;
-  created_at: string;
 
-  next_follow_up_at?: string | null;
-  last_contacted_at?: string | null;
-  notes?: string | null;
+  status?: string | null;
 
-  latestAudit?: {
-    id: string;
-    research_confidence: number | null;
-    recommended_solution: string | null;
-    created_at: string;
-  } | null;
+  audit_status?: string | null;
 
-  topOpportunity?: {
-    id: string;
-    title: string;
-    priority_score: number | null;
-  } | null;
+  audit_id?: string | null;
+
+  top_opportunity?: string | null;
+
+  research_confidence?: number | null;
+
+  contact_email?: string | null;
+
+  contact_name?: string | null;
+
+  contact_title?: string | null;
+
+  contact_linkedin?: string | null;
+
+  contact_quality?: string | null;
+
+  contact_quality_reason?: string | null;
+
+  contact_verified?: boolean | null;
+
+  contact_source?: string | null;
+
+  email_discovery_status?: string | null;
+
+  outreach_status?: string | null;
+
+  outreach_subject?: string | null;
+
+  outreach_email?: string | null;
+
+  outreach_generated_at?: string | null;
+
+  outreach_sent_at?: string | null;
+
+  created_at?: string | null;
 };
 
-type ProgressItem = {
-  id: string;
-  name: string;
-  status:
-    | "waiting"
-    | "running"
-    | "complete"
-    | "failed";
-  message?: string;
-};
-
-type Outreach = {
-  subject: string;
-  email: string;
-  sms: string;
-  call_opener: string;
-  follow_up_email: string;
-  outreach_angle: string;
-};
-
-type OutreachResponse = {
+type PipelineResult = {
   success: boolean;
-  outreach?: Outreach;
+
   error?: string;
+
+  businessId?: string;
+
+  businessName?: string;
+
+  message?: string;
+
+  pipelineStatus?:
+    | "ready_to_send"
+    | "manual_review"
+    | "draft_ready"
+    | "already_sent"
+    | "suppressed";
+
+  readyToSend?: boolean;
+
+  contact?: {
+    found?: boolean;
+
+    email?: string | null;
+
+    name?: string | null;
+
+    title?: string | null;
+
+    source?: string | null;
+
+    verified?: boolean;
+
+    message?: string | null;
+  };
+
+  outreach?: {
+    generated?: boolean;
+
+    subject?: string | null;
+
+    email?: string | null;
+
+    generatedAt?: string | null;
+  };
 };
 
-const statusOptions = [
-  "new_lead",
-  "audited",
-  "qualified",
-  "contacted",
-  "follow_up",
-  "meeting",
-  "won",
-  "lost",
-];
+function normalizeProspects(
+  data: any
+): Prospect[] {
+  if (Array.isArray(data)) {
+    return data;
+  }
 
-function formatStatus(status?: string | null) {
-  const value = status || "new_lead";
-
-  return value
-    .split("_")
-    .map(
-      (part) =>
-        part.charAt(0).toUpperCase() +
-        part.slice(1)
+  if (
+    Array.isArray(
+      data?.prospects
     )
-    .join(" ");
+  ) {
+    return data.prospects;
+  }
+
+  if (
+    Array.isArray(
+      data?.businesses
+    )
+  ) {
+    return data.businesses;
+  }
+
+  if (
+    Array.isArray(
+      data?.data
+    )
+  ) {
+    return data.data;
+  }
+
+  return [];
 }
 
-function statusClass(status?: string | null) {
-  switch (status) {
-    case "won":
-      return "bg-emerald-500/10 text-emerald-400";
+function getContactGrade(
+  prospect: Prospect
+) {
+  const grade =
+    prospect.contact_quality
+      ?.toUpperCase();
 
-    case "meeting":
-      return "bg-violet-500/10 text-violet-300";
+  if (
+    grade === "A" ||
+    grade === "B" ||
+    grade === "C" ||
+    grade === "D" ||
+    grade === "F"
+  ) {
+    return grade;
+  }
 
-    case "contacted":
-    case "follow_up":
-      return "bg-blue-500/10 text-blue-300";
+  return null;
+}
 
-    case "qualified":
-    case "audited":
-      return "bg-amber-500/10 text-amber-300";
+function contactGradeStyles(
+  grade: string | null
+) {
+  switch (grade) {
+    case "A":
+      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
 
-    case "lost":
-      return "bg-red-500/10 text-red-300";
+    case "B":
+      return "border-blue-500/30 bg-blue-500/10 text-blue-300";
+
+    case "C":
+      return "border-amber-500/30 bg-amber-500/10 text-amber-300";
+
+    case "D":
+      return "border-orange-500/30 bg-orange-500/10 text-orange-300";
+
+    case "F":
+      return "border-red-500/30 bg-red-500/10 text-red-300";
 
     default:
-      return "bg-slate-800 text-slate-300";
+      return "border-slate-700 bg-slate-800 text-slate-300";
   }
 }
 
-function addDays(days: number) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
+function statusLabel(
+  prospect: Prospect
+) {
+  if (
+    prospect.outreach_status ===
+    "sent"
+  ) {
+    return "Sent";
+  }
 
-  return date.toISOString();
+  if (
+    prospect.email_discovery_status ===
+      "manual_review" &&
+    !prospect.contact_email
+  ) {
+    return "Manual Review";
+  }
+
+  if (
+    prospect.contact_email &&
+    prospect.outreach_email &&
+    prospect.outreach_subject
+  ) {
+    return "Ready for Outreach";
+  }
+
+  if (
+    prospect.contact_email
+  ) {
+    return "Contact Found";
+  }
+
+  if (
+    prospect.audit_status ===
+    "completed"
+  ) {
+    return "Audited";
+  }
+
+  return "Prospect";
 }
 
-function formatDate(value?: string | null) {
-  if (!value) return "—";
+function statusStyles(
+  prospect: Prospect
+) {
+  const status =
+    statusLabel(prospect);
 
-  return new Date(value).toLocaleDateString(
-    "en-US",
-    {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }
-  );
-}
+  switch (status) {
+    case "Sent":
+      return "border-emerald-500/30 bg-emerald-500/10 text-emerald-300";
 
-function followUpTiming(value: string) {
-  const date = new Date(value);
-  const now = new Date();
+    case "Ready for Outreach":
+      return "border-blue-500/30 bg-blue-500/10 text-blue-300";
 
-  const diff =
-    date.getTime() - now.getTime();
+    case "Contact Found":
+      return "border-cyan-500/30 bg-cyan-500/10 text-cyan-300";
 
-  const days = Math.ceil(
-    diff / (1000 * 60 * 60 * 24)
-  );
+    case "Audited":
+      return "border-amber-500/30 bg-amber-500/10 text-amber-300";
 
-  if (days < 0) {
-    return `${Math.abs(days)} day${
-      Math.abs(days) === 1 ? "" : "s"
-    } overdue`;
+    case "Manual Review":
+      return "border-red-500/30 bg-red-500/10 text-red-300";
+
+    default:
+      return "border-slate-700 bg-slate-800 text-slate-300";
   }
-
-  if (days === 0) {
-    return "Due today";
-  }
-
-  if (days === 1) {
-    return "Due tomorrow";
-  }
-
-  return `Due in ${days} days`;
 }
 
 export default function ProspectsPage() {
-  const [prospects, setProspects] =
-    useState<Prospect[]>([]);
-
-  const [loading, setLoading] =
-    useState(true);
-
-  const [error, setError] =
-    useState("");
-
-  const [selected, setSelected] =
-    useState<string[]>([]);
-
-  const [auditingBatch, setAuditingBatch] =
-    useState(false);
-
-  const [progress, setProgress] =
-    useState<ProgressItem[]>([]);
+  const [
+    prospects,
+    setProspects,
+  ] = useState<Prospect[]>([]);
 
   const [
-    generatingOutreachFor,
-    setGeneratingOutreachFor,
-  ] = useState<string | null>(null);
-
-  const [outreachProspect, setOutreachProspect] =
-    useState<Prospect | null>(null);
-
-  const [outreach, setOutreach] =
-    useState<Outreach | null>(null);
-
-  const [outreachTab, setOutreachTab] =
-    useState<
-      "email" | "sms" | "call" | "follow_up"
-    >("email");
+    loading,
+    setLoading,
+  ] = useState(true);
 
   const [
-    followUpProspect,
-    setFollowUpProspect,
-  ] = useState<Prospect | null>(null);
-
-  const [
-    customFollowUpDate,
-    setCustomFollowUpDate,
+    error,
+    setError,
   ] = useState("");
 
-  async function loadProspects() {
-    setLoading(true);
-    setError("");
+  const [
+    search,
+    setSearch,
+  ] = useState("");
 
-    try {
-      const response = await fetch(
-        "/api/prospects/list"
-      );
+  const [
+    runningPipeline,
+    setRunningPipeline,
+  ] = useState<
+    string | null
+  >(null);
 
-      const text = await response.text();
+  const [
+    pipelineMessage,
+    setPipelineMessage,
+  ] = useState("");
 
-      if (!text) {
-        throw new Error(
-          "Prospects API returned an empty response."
-        );
-      }
+  // ==================================================
+  // LOAD PROSPECTS
+  // ==================================================
 
-      const data = JSON.parse(text);
+  const loadProspects =
+    useCallback(
+      async () => {
+        setLoading(true);
+        setError("");
 
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.error ||
-            "Unable to load prospects."
-        );
-      }
+        try {
+          const response =
+            await fetch(
+              "/api/prospects/list",
+              {
+                method:
+                  "GET",
 
-      setProspects(data.prospects || []);
-    } catch (err) {
-      console.error(err);
+                cache:
+                  "no-store",
+              }
+            );
 
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load prospects."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }
+          const responseText =
+            await response.text();
+
+          if (!responseText) {
+            throw new Error(
+              `The prospects API returned an empty response. HTTP ${response.status}`
+            );
+          }
+
+          let data: any;
+
+          try {
+            data =
+              JSON.parse(
+                responseText
+              );
+          } catch {
+            console.error(
+              "RAW PROSPECT RESPONSE:",
+              responseText
+            );
+
+            throw new Error(
+              `The prospects API returned invalid JSON. HTTP ${response.status}`
+            );
+          }
+
+          if (
+            !response.ok ||
+            data?.success ===
+              false
+          ) {
+            throw new Error(
+              data?.error ||
+                `Unable to load prospects. HTTP ${response.status}`
+            );
+          }
+
+          setProspects(
+            normalizeProspects(
+              data
+            )
+          );
+        } catch (err) {
+          console.error(
+            "LOAD PROSPECTS ERROR:",
+            err
+          );
+
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load prospects."
+          );
+        } finally {
+          setLoading(false);
+        }
+      },
+      []
+    );
 
   useEffect(() => {
     loadProspects();
-  }, []);
+  }, [loadProspects]);
 
-  const selectableProspects =
-    prospects.filter(
-      (prospect) =>
-        !prospect.latestAudit &&
-        prospect.website
-    );
+  // ==================================================
+  // RUN PIPELINE
+  // ==================================================
 
-  const pipelineCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-
-    for (const status of statusOptions) {
-      counts[status] = 0;
-    }
-
-    for (const prospect of prospects) {
-      const status =
-        prospect.status ||
-        (prospect.latestAudit
-          ? "audited"
-          : "new_lead");
-
-      if (counts[status] === undefined) {
-        counts[status] = 0;
-      }
-
-      counts[status] += 1;
-    }
-
-    return counts;
-  }, [prospects]);
-
-  const followUpsDue = useMemo(() => {
-    return prospects
-      .filter(
-        (prospect) =>
-          prospect.next_follow_up_at
-      )
-      .sort(
-        (a, b) =>
-          new Date(
-            a.next_follow_up_at!
-          ).getTime() -
-          new Date(
-            b.next_follow_up_at!
-          ).getTime()
-      );
-  }, [prospects]);
-
-  const overdueCount =
-    followUpsDue.filter(
-      (prospect) =>
-        new Date(
-          prospect.next_follow_up_at!
-        ).getTime() < new Date().getTime()
-    ).length;
-
-  function toggleProspect(id: string) {
-    setSelected((current) =>
-      current.includes(id)
-        ? current.filter(
-            (item) => item !== id
-          )
-        : [...current, id]
-    );
-  }
-
-  function selectAll() {
-    const allIds =
-      selectableProspects.map(
-        (prospect) => prospect.id
-      );
-
-    if (
-      selected.length === allIds.length &&
-      allIds.length > 0
-    ) {
-      setSelected([]);
-    } else {
-      setSelected(allIds);
-    }
-  }
-
-  async function auditSelected() {
-    if (selected.length === 0) {
+  async function runPipeline(
+    prospect: Prospect,
+    forceRefresh = false
+  ) {
+    if (!prospect.id) {
       return;
     }
 
-    const selectedProspects =
-      prospects.filter((prospect) =>
-        selected.includes(prospect.id)
-      );
-
-    setAuditingBatch(true);
-
-    setProgress(
-      selectedProspects.map(
-        (prospect) => ({
-          id: prospect.id,
-          name: prospect.name,
-          status: "waiting",
-        })
-      )
+    setRunningPipeline(
+      prospect.id
     );
 
-    for (const prospect of selectedProspects) {
-      if (
-        !prospect.website ||
-        !prospect.city
-      ) {
-        setProgress((current) =>
-          current.map((item) =>
-            item.id === prospect.id
-              ? {
-                  ...item,
-                  status: "failed",
-                  message:
-                    "Missing website or city.",
-                }
-              : item
-          )
-        );
+    setPipelineMessage("");
 
-        continue;
-      }
+    setError("");
 
-      setProgress((current) =>
-        current.map((item) =>
-          item.id === prospect.id
-            ? {
-                ...item,
-                status: "running",
-              }
-            : item
-        )
-      );
-
-      try {
-        const response = await fetch(
-          "/api/audit",
+    try {
+      const response =
+        await fetch(
+          "/api/prospects/pipeline",
           {
-            method: "POST",
+            method:
+              "POST",
 
             headers: {
               "Content-Type":
                 "application/json",
             },
 
-            body: JSON.stringify({
-              businessName:
-                prospect.name,
+            body:
+              JSON.stringify(
+                {
+                  businessId:
+                    prospect.id,
 
-              website:
-                prospect.website,
-
-              city:
-                prospect.city,
-
-              industry:
-                prospect.industry ||
-                "HVAC",
-            }),
+                  forceRefresh,
+                }
+              ),
           }
         );
 
-        const responseText =
-          await response.text();
+      const responseText =
+        await response.text();
 
-        if (!responseText) {
-          throw new Error(
-            `Audit returned an empty response. HTTP ${response.status}`
-          );
-        }
-
-        const data =
-          JSON.parse(responseText);
-
-        if (
-          !response.ok ||
-          !data.success
-        ) {
-          throw new Error(
-            data.error ||
-              "Audit failed."
-          );
-        }
-
-        await updateStatus(
-          prospect.id,
-          "audited",
-          false
+      if (!responseText) {
+        throw new Error(
+          `Pipeline returned an empty response. HTTP ${response.status}`
         );
+      }
 
-        setProgress((current) =>
-          current.map((item) =>
-            item.id === prospect.id
-              ? {
-                  ...item,
-                  status: "complete",
-                  message:
-                    "Audit completed and saved.",
-                }
-              : item
-          )
-        );
-      } catch (err) {
+      let data:
+        PipelineResult;
+
+      try {
+        data =
+          JSON.parse(
+            responseText
+          );
+      } catch {
         console.error(
-          `Audit failed for ${prospect.name}`,
-          err
+          "RAW PIPELINE RESPONSE:",
+          responseText
         );
 
-        setProgress((current) =>
-          current.map((item) =>
-            item.id === prospect.id
-              ? {
-                  ...item,
-                  status: "failed",
-                  message:
-                    err instanceof Error
-                      ? err.message
-                      : "Audit failed.",
-                }
-              : item
-          )
-        );
-      }
-    }
-
-    setSelected([]);
-    setAuditingBatch(false);
-
-    await loadProspects();
-  }
-
-  async function updateStatus(
-    businessId: string,
-    status: string,
-    reload = true
-  ) {
-    try {
-      const response = await fetch(
-        "/api/prospects/status",
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-
-          body: JSON.stringify({
-            businessId,
-            status,
-          }),
-        }
-      );
-
-      const text =
-        await response.text();
-
-      if (!text) {
         throw new Error(
-          "Status route returned an empty response."
+          `Pipeline returned invalid JSON. HTTP ${response.status}`
         );
       }
-
-      const data =
-        JSON.parse(text);
 
       if (
         !response.ok ||
@@ -515,1070 +455,750 @@ export default function ProspectsPage() {
       ) {
         throw new Error(
           data.error ||
-            "Status update failed."
+            `Unable to run pipeline. HTTP ${response.status}`
         );
       }
 
-      setProspects((current) =>
-        current.map((prospect) =>
-          prospect.id === businessId
-            ? {
-                ...prospect,
-                status,
-                last_contacted_at:
-                  data.business
-                    ?.last_contacted_at ??
-                  prospect.last_contacted_at,
-              }
-            : prospect
-        )
-      );
-
-      if (reload) {
-        await loadProspects();
-      }
-    } catch (err) {
-      console.error(err);
-
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Unable to update status."
-      );
-    }
-  }
-
-  async function scheduleFollowUp(
-    prospect: Prospect,
-    date: string
-  ) {
-    try {
-      const response = await fetch(
-        "/api/prospects/follow-up",
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-
-          body: JSON.stringify({
-            businessId:
-              prospect.id,
-
-            nextFollowUpAt:
-              date,
-          }),
-        }
-      );
-
-      const text =
-        await response.text();
-
-      if (!text) {
-        throw new Error(
-          "Follow-up API returned an empty response."
-        );
-      }
-
-      const data =
-        JSON.parse(text);
+      const name =
+        data.businessName ||
+        prospect.business_name ||
+        "Prospect";
 
       if (
-        !response.ok ||
-        !data.success
+        data.message
       ) {
-        throw new Error(
-          data.error ||
-            "Unable to schedule follow-up."
+        setPipelineMessage(
+          data.message
         );
-      }
-
-      setProspects((current) =>
-        current.map((item) =>
-          item.id === prospect.id
-            ? {
-                ...item,
-                status:
-                  "follow_up",
-                next_follow_up_at:
-                  data.business
-                    .next_follow_up_at,
-              }
-            : item
-        )
-      );
-
-      setFollowUpProspect(null);
-      setCustomFollowUpDate("");
-    } catch (err) {
-      console.error(err);
-
-      alert(
-        err instanceof Error
-          ? err.message
-          : "Unable to schedule follow-up."
-      );
-    }
-  }
-
-  async function generateOutreach(
-    prospect: Prospect
-  ) {
-    setGeneratingOutreachFor(
-      prospect.id
-    );
-
-    setError("");
-
-    try {
-      const response = await fetch(
-        "/api/prospects/outreach",
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type":
-              "application/json",
-          },
-
-          body: JSON.stringify({
-            businessId:
-              prospect.id,
-          }),
-        }
-      );
-
-      const text =
-        await response.text();
-
-      if (!text) {
-        throw new Error(
-          "Outreach API returned an empty response."
-        );
-      }
-
-      const data:
-        OutreachResponse =
-        JSON.parse(text);
-
-      if (
-        !response.ok ||
-        !data.success ||
-        !data.outreach
+      } else if (
+        data.pipelineStatus ===
+        "ready_to_send"
       ) {
-        throw new Error(
-          data.error ||
-            "Unable to generate outreach."
+        setPipelineMessage(
+          `${name} is ready for outreach.`
+        );
+      } else if (
+        data.pipelineStatus ===
+        "manual_review"
+      ) {
+        setPipelineMessage(
+          `${name}: audit complete, but no usable contact was found. Manual review required.`
+        );
+      } else if (
+        data.pipelineStatus ===
+        "already_sent"
+      ) {
+        setPipelineMessage(
+          `${name} has already been contacted.`
+        );
+      } else {
+        setPipelineMessage(
+          `${name}: outreach preparation completed.`
         );
       }
 
-      setOutreachProspect(
-        prospect
-      );
-
-      setOutreach(
-        data.outreach
-      );
-
-      setOutreachTab("email");
+      await loadProspects();
     } catch (err) {
-      console.error(err);
+      console.error(
+        "PIPELINE ERROR:",
+        err
+      );
 
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to generate outreach."
+          : "Unable to run prospect pipeline."
       );
     } finally {
-      setGeneratingOutreachFor(
+      setRunningPipeline(
         null
       );
     }
   }
 
-  async function copyText(
-    value: string
-  ) {
-    await navigator.clipboard.writeText(
-      value
+  // ==================================================
+  // FILTER
+  // ==================================================
+
+  const filteredProspects =
+    useMemo(
+      () => {
+        const query =
+          search
+            .trim()
+            .toLowerCase();
+
+        if (!query) {
+          return prospects;
+        }
+
+        return prospects.filter(
+          (prospect) =>
+            [
+              prospect.business_name,
+              prospect.city,
+              prospect.industry,
+              prospect.website,
+              prospect.contact_name,
+              prospect.contact_email,
+              prospect.top_opportunity,
+            ].some(
+              (value) =>
+                String(
+                  value ||
+                    ""
+                )
+                  .toLowerCase()
+                  .includes(
+                    query
+                  )
+            )
+        );
+      },
+      [
+        prospects,
+        search,
+      ]
     );
-  }
+
+  // ==================================================
+  // COUNTS
+  // ==================================================
 
   const auditedCount =
     prospects.filter(
       (prospect) =>
-        prospect.latestAudit
+        prospect.audit_status ===
+        "completed"
     ).length;
 
-  const highPriorityCount =
+  const contactCount =
     prospects.filter(
       (prospect) =>
-        Number(
-          prospect.topOpportunity
-            ?.priority_score || 0
-        ) >= 80
+        Boolean(
+          prospect.contact_email
+        )
+    ).length;
+
+  const readyCount =
+    prospects.filter(
+      (prospect) =>
+        Boolean(
+          prospect.contact_email &&
+            prospect.outreach_subject &&
+            prospect.outreach_email
+        ) &&
+        prospect.outreach_status !==
+          "sent"
+    ).length;
+
+  const sentCount =
+    prospects.filter(
+      (prospect) =>
+        prospect.outreach_status ===
+        "sent"
     ).length;
 
   return (
     <main className="min-h-screen bg-slate-950 text-white">
-      <header className="border-b border-slate-800">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-5">
-          <div>
+      {/* HEADER */}
+
+      <header className="border-b border-slate-800 bg-slate-950/95">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-5 md:flex-row md:items-center md:justify-between">
+          <a href="/">
             <h1 className="text-xl font-bold">
               NOCO AI Growth
             </h1>
 
             <p className="text-xs text-slate-400">
-              Northern Colorado Growth
-              Intelligence
+              Local Business Growth Command Center
             </p>
-          </div>
+          </a>
 
-          <div className="flex gap-3">
+          <nav className="flex flex-wrap gap-2">
+            <a
+              href="/"
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+            >
+              Home
+            </a>
+
             <a
               href="/lead-finder"
-              className="rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-800"
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
             >
               Lead Finder
             </a>
 
             <a
-              href="/"
-              className="rounded-lg border border-slate-700 px-4 py-2 text-sm hover:bg-slate-800"
+              href="/prospects"
+              className="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold"
             >
-              Run Audit
+              Prospects
             </a>
-          </div>
+
+            <a
+              href="/outreach"
+              className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
+            >
+              Outreach
+            </a>
+          </nav>
         </div>
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-10">
-        <section className="flex flex-col justify-between gap-5 md:flex-row md:items-end">
+        {/* TITLE */}
+
+        <section className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
           <div>
             <p className="text-sm font-semibold uppercase tracking-wider text-blue-400">
-              Sales Intelligence
+              Sales Pipeline
             </p>
 
             <h2 className="mt-2 text-4xl font-bold">
               Prospects
             </h2>
 
-            <p className="mt-2 text-slate-400">
-              Research, prioritize, contact,
-              follow up and convert Northern
-              Colorado HVAC companies.
+            <p className="mt-3 max-w-3xl text-slate-400">
+              Review the businesses you&apos;ve found,
+              see where each prospect stands and move
+              qualified opportunities into outreach.
             </p>
           </div>
 
-          <a
-            href="/lead-finder"
-            className="rounded-lg bg-blue-600 px-5 py-3 text-center font-semibold hover:bg-blue-500"
-          >
-            + Find HVAC Prospects
-          </a>
-        </section>
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={
+                loadProspects
+              }
+              disabled={
+                loading
+              }
+              className="rounded-xl border border-slate-700 px-5 py-3 text-sm font-semibold hover:bg-slate-800 disabled:opacity-50"
+            >
+              {loading
+                ? "Refreshing..."
+                : "Refresh"}
+            </button>
 
-        {error && (
-          <div className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 p-5 text-red-300">
-            {error}
-          </div>
-        )}
-
-        <section className="mt-8 grid gap-5 md:grid-cols-4">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Total Prospects
-            </p>
-
-            <p className="mt-2 text-4xl font-bold">
-              {prospects.length}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Audited
-            </p>
-
-            <p className="mt-2 text-4xl font-bold">
-              {auditedCount}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              High-Priority Leads
-            </p>
-
-            <p className="mt-2 text-4xl font-bold text-emerald-400">
-              {highPriorityCount}
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <p className="text-sm text-slate-400">
-              Overdue Follow-Ups
-            </p>
-
-            <p className="mt-2 text-4xl font-bold text-red-400">
-              {overdueCount}
-            </p>
+            <a
+              href="/lead-finder"
+              className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold hover:bg-blue-500"
+            >
+              + Find New Leads
+            </a>
           </div>
         </section>
 
-        {followUpsDue.length > 0 && (
-          <section className="mt-8 rounded-2xl border border-blue-500/20 bg-slate-900 p-6">
-            <div>
-              <p className="text-sm font-semibold uppercase tracking-wider text-blue-400">
-                Follow-Up Queue
+        {/* SUMMARY */}
+
+        <section className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <SummaryCard
+            label="Saved Prospects"
+            value={
+              prospects.length
+            }
+          />
+
+          <SummaryCard
+            label="Audited"
+            value={
+              auditedCount
+            }
+            valueClass="text-amber-400"
+          />
+
+          <SummaryCard
+            label="Contacts Found"
+            value={
+              contactCount
+            }
+            valueClass="text-cyan-400"
+          />
+
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+            <p className="text-sm text-slate-400">
+              Ready / Sent
+            </p>
+
+            <div className="mt-2 flex items-end gap-3">
+              <p className="text-4xl font-bold text-blue-400">
+                {
+                  readyCount
+                }
               </p>
 
-              <h3 className="mt-2 text-2xl font-bold">
-                Follow-Ups Due
-              </h3>
-            </div>
+              <p className="pb-1 text-sm text-slate-500">
+                ready
+              </p>
 
-            <div className="mt-5 space-y-3">
-              {followUpsDue.map(
-                (prospect) => {
-                  const overdue =
-                    new Date(
-                      prospect.next_follow_up_at!
-                    ).getTime() <
-                    new Date().getTime();
+              <p className="pb-1 text-slate-700">
+                /
+              </p>
 
-                  return (
-                    <div
-                      key={prospect.id}
-                      className="flex flex-col justify-between gap-4 rounded-xl border border-slate-800 bg-slate-950 p-5 md:flex-row md:items-center"
-                    >
-                      <div>
-                        <p className="font-semibold">
-                          {prospect.name}
-                        </p>
-
-                        <p className="mt-1 text-sm text-slate-400">
-                          {formatDate(
-                            prospect.next_follow_up_at
-                          )}
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span
-                          className={
-                            overdue
-                              ? "text-sm font-semibold text-red-400"
-                              : "text-sm font-semibold text-blue-400"
-                          }
-                        >
-                          {followUpTiming(
-                            prospect.next_follow_up_at!
-                          )}
-                        </span>
-
-                        {prospect.latestAudit && (
-                          <button
-                            onClick={() =>
-                              generateOutreach(
-                                prospect
-                              )
-                            }
-                            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-                          >
-                            Generate Follow-Up
-                          </button>
-                        )}
-
-                        <button
-                          onClick={() =>
-                            setFollowUpProspect(
-                              prospect
-                            )
-                          }
-                          className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold hover:bg-slate-800"
-                        >
-                          Reschedule
-                        </button>
-                      </div>
-                    </div>
-                  );
+              <p className="text-2xl font-bold text-emerald-400">
+                {
+                  sentCount
                 }
-              )}
+              </p>
+
+              <p className="pb-1 text-sm text-slate-500">
+                sent
+              </p>
             </div>
-          </section>
-        )}
-
-        <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <h3 className="text-lg font-semibold">
-            Sales Pipeline
-          </h3>
-
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {statusOptions.map(
-              (status) => (
-                <div
-                  key={status}
-                  className="rounded-xl border border-slate-800 bg-slate-950 p-4"
-                >
-                  <p className="text-sm text-slate-400">
-                    {formatStatus(status)}
-                  </p>
-
-                  <p className="mt-2 text-3xl font-bold">
-                    {pipelineCounts[status]}
-                  </p>
-                </div>
-              )
-            )}
           </div>
         </section>
 
-        {!loading &&
-          selectableProspects.length > 0 && (
-            <section className="mt-8 flex flex-col justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5 md:flex-row md:items-center">
-              <div>
-                <p className="font-semibold">
-                  Batch Audit
-                </p>
+        {/* MESSAGES */}
 
-                <p className="mt-1 text-sm text-slate-400">
-                  Select unaudited prospects and
-                  run full research sequentially.
-                </p>
-              </div>
+        {pipelineMessage && (
+          <div className="mt-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300">
+            ✓{" "}
+            {
+              pipelineMessage
+            }
+          </div>
+        )}
 
-              <div className="flex flex-wrap gap-3">
-                <button
-                  onClick={selectAll}
-                  disabled={auditingBatch}
-                  className="rounded-lg border border-slate-700 px-5 py-3 font-semibold hover:bg-slate-800 disabled:opacity-50"
-                >
-                  Select All Unaudited
-                </button>
+        {error && (
+          <div className="mt-6 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+            {
+              error
+            }
+          </div>
+        )}
 
-                <button
-                  onClick={auditSelected}
-                  disabled={
-                    selected.length === 0 ||
-                    auditingBatch
-                  }
-                  className="rounded-lg bg-emerald-600 px-5 py-3 font-semibold hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  {auditingBatch
-                    ? "Auditing..."
-                    : `Audit Selected (${selected.length})`}
-                </button>
-              </div>
-            </section>
-          )}
+        {/* SEARCH */}
 
-        {progress.length > 0 && (
-          <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <h3 className="text-lg font-semibold">
-              Audit Progress
-            </h3>
-
-            <div className="mt-5 space-y-3">
-              {progress.map(
-                (item) => (
-                  <div
-                    key={item.id}
-                    className="flex flex-col justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950 p-4 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <p className="font-medium">
-                        {item.name}
-                      </p>
-
-                      {item.message && (
-                        <p className="mt-1 text-xs text-slate-500">
-                          {item.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <span
-                      className={
-                        item.status ===
-                        "complete"
-                          ? "text-emerald-400"
-                          : item.status ===
-                            "failed"
-                          ? "text-red-400"
-                          : item.status ===
-                            "running"
-                          ? "text-blue-400"
-                          : "text-slate-500"
-                      }
-                    >
-                      {item.status ===
-                      "complete"
-                        ? "✓ Complete"
-                        : item.status ===
-                          "failed"
-                        ? "Failed"
-                        : item.status ===
-                          "running"
-                        ? "Researching..."
-                        : "Waiting"}
-                    </span>
-                  </div>
+        <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900 p-5">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <input
+              value={
+                search
+              }
+              onChange={(
+                event
+              ) =>
+                setSearch(
+                  event.target
+                    .value
                 )
-              )}
+              }
+              placeholder="Search business, city, contact or opportunity..."
+              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm outline-none placeholder:text-slate-600 focus:border-blue-500 lg:max-w-xl"
+            />
+
+            <div className="flex items-center gap-3 text-sm text-slate-400">
+              <span>
+                Showing{" "}
+                <strong className="text-white">
+                  {
+                    filteredProspects.length
+                  }
+                </strong>{" "}
+                prospects
+              </span>
+
+              <a
+                href="/outreach"
+                className="rounded-lg border border-blue-500/30 bg-blue-500/10 px-4 py-2 font-semibold text-blue-300 hover:bg-blue-500/20"
+              >
+                Open Outreach Queue →
+              </a>
             </div>
+          </div>
+        </section>
+
+        {loading && (
+          <section className="py-24 text-center">
+            <p className="text-xl font-semibold">
+              Loading prospects...
+            </p>
           </section>
         )}
 
-        <section className="mt-8 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-          <div className="border-b border-slate-800 px-6 py-5">
-            <h3 className="text-lg font-semibold">
-              Prospect Pipeline
-            </h3>
-          </div>
+        {!loading &&
+          filteredProspects.length >
+            0 && (
+            <section className="mt-6 space-y-5">
+              {filteredProspects.map(
+                (
+                  prospect
+                ) => {
+                  const grade =
+                    getContactGrade(
+                      prospect
+                    );
 
-          {loading ? (
-            <div className="px-6 py-16 text-center text-slate-400">
-              Loading prospects...
-            </div>
-          ) : prospects.length === 0 ? (
-            <div className="px-6 py-16 text-center">
-              No prospects yet.
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="border-b border-slate-800 bg-slate-950/50 text-xs uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-6 py-4">
-                      Select
-                    </th>
+                  const running =
+                    runningPipeline ===
+                    prospect.id;
 
-                    <th className="px-6 py-4">
-                      Business
-                    </th>
+                  const hasContact =
+                    Boolean(
+                      prospect.contact_email
+                    );
 
-                    <th className="px-6 py-4">
-                      Status
-                    </th>
+                  const manualReview =
+                    prospect.email_discovery_status ===
+                      "manual_review" &&
+                    !hasContact;
 
-                    <th className="px-6 py-4">
-                      Opportunity
-                    </th>
+                  const hasDraft =
+                    Boolean(
+                      hasContact &&
+                        prospect.outreach_subject &&
+                        prospect.outreach_email
+                    );
 
-                    <th className="px-6 py-4">
-                      Score
-                    </th>
+                  const isSent =
+                    prospect.outreach_status ===
+                    "sent";
 
-                    <th className="px-6 py-4">
-                      Follow-Up
-                    </th>
+                  const audited =
+                    prospect.audit_status ===
+                    "completed";
 
-                    <th className="px-6 py-4">
-                      Actions
-                    </th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {prospects.map(
-                    (prospect) => {
-                      const score =
-                        Number(
-                          prospect
-                            .topOpportunity
-                            ?.priority_score || 0
-                        );
-
-                      const canAudit =
-                        !prospect.latestAudit &&
-                        Boolean(
-                          prospect.website
-                        );
-
-                      const effectiveStatus =
-                        prospect.status ||
-                        (prospect.latestAudit
-                          ? "audited"
-                          : "new_lead");
-
-                      return (
-                        <tr
-                          key={prospect.id}
-                          className="border-b border-slate-800/70 hover:bg-slate-800/40"
-                        >
-                          <td className="px-6 py-5">
-                            <input
-                              type="checkbox"
-                              checked={selected.includes(
-                                prospect.id
+                  return (
+                    <article
+                      key={
+                        prospect.id
+                      }
+                      className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900"
+                    >
+                      <div className="p-6 lg:p-7">
+                        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-start">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-3">
+                              {prospect.city && (
+                                <span className="text-xs font-semibold uppercase tracking-wider text-blue-400">
+                                  {
+                                    prospect.city
+                                  }
+                                </span>
                               )}
-                              disabled={
-                                !canAudit ||
-                                auditingBatch
+
+                              {prospect.industry && (
+                                <span className="text-xs text-slate-500">
+                                  {
+                                    prospect.industry
+                                  }
+                                </span>
+                              )}
+                            </div>
+
+                            <h3 className="mt-2 text-2xl font-bold">
+                              {
+                                prospect.business_name
                               }
-                              onChange={() =>
-                                toggleProspect(
-                                  prospect.id
+                            </h3>
+
+                            {prospect.website && (
+                              <a
+                                href={
+                                  prospect.website
+                                }
+                                target="_blank"
+                                rel="noreferrer"
+                                className="mt-2 block truncate text-sm text-slate-400 hover:text-blue-400"
+                              >
+                                {
+                                  prospect.website
+                                }
+                              </a>
+                            )}
+
+                            {prospect.top_opportunity && (
+                              <div className="mt-5">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                                  Top
+                                  Opportunity
+                                </p>
+
+                                <p className="mt-2 text-sm leading-6 text-slate-300">
+                                  {
+                                    prospect.top_opportunity
+                                  }
+                                </p>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex shrink-0 flex-wrap gap-2">
+                            <span
+                              className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${statusStyles(
+                                prospect
+                              )}`}
+                            >
+                              {
+                                statusLabel(
+                                  prospect
                                 )
                               }
-                              className="h-5 w-5 accent-blue-600 disabled:opacity-30"
-                            />
-                          </td>
+                            </span>
 
-                          <td className="px-6 py-5">
-                            <div className="font-semibold">
-                              {prospect.name}
-                            </div>
-
-                            <div className="mt-1 text-xs text-slate-500">
-                              {prospect.city ||
-                                "Unknown"}{" "}
-                              ·{" "}
-                              {prospect.industry ||
-                                "HVAC"}
-                            </div>
-                          </td>
-
-                          <td className="px-6 py-5">
-                            <div className="space-y-2">
+                            {grade && (
                               <span
-                                className={`inline-block rounded-full px-3 py-1 text-xs ${statusClass(
-                                  effectiveStatus
+                                className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${contactGradeStyles(
+                                  grade
                                 )}`}
                               >
-                                {formatStatus(
-                                  effectiveStatus
-                                )}
-                              </span>
-
-                              <select
-                                value={
-                                  effectiveStatus
+                                Contact{" "}
+                                {
+                                  grade
                                 }
-                                onChange={(e) =>
-                                  updateStatus(
-                                    prospect.id,
-                                    e.target.value
-                                  )
-                                }
-                                className="block rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs"
-                              >
-                                {statusOptions.map(
-                                  (status) => (
-                                    <option
-                                      key={status}
-                                      value={status}
-                                    >
-                                      {formatStatus(
-                                        status
-                                      )}
-                                    </option>
-                                  )
-                                )}
-                              </select>
-                            </div>
-                          </td>
-
-                          <td className="max-w-sm px-6 py-5">
-                            {prospect
-                              .topOpportunity
-                              ?.title || (
-                              <span className="text-slate-500">
-                                Not audited
                               </span>
                             )}
-                          </td>
+                          </div>
+                        </div>
 
-                          <td className="px-6 py-5">
-                            {prospect.topOpportunity ? (
-                              <span
-                                className={
-                                  score >= 80
-                                    ? "font-bold text-emerald-400"
-                                    : score >= 65
-                                    ? "font-bold text-amber-400"
-                                    : "font-bold text-slate-300"
-                                }
-                              >
-                                {Math.round(
-                                  score
+                        {/* DETAILS */}
+
+                        <div className="mt-7 grid gap-4 border-t border-slate-800 pt-6 md:grid-cols-3">
+                          <div className="rounded-xl bg-slate-950/60 p-4">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                              Audit
+                            </p>
+
+                            {audited ? (
+                              <>
+                                <p className="mt-2 font-semibold text-emerald-300">
+                                  Completed
+                                </p>
+
+                                {prospect.research_confidence !=
+                                  null && (
+                                  <p className="mt-1 text-xs text-slate-500">
+                                    Research
+                                    confidence:{" "}
+                                    {Math.round(
+                                      prospect.research_confidence
+                                    )}
+                                    %
+                                  </p>
                                 )}
-                              </span>
+                              </>
                             ) : (
-                              "—"
-                            )}
-                          </td>
-
-                          <td className="px-6 py-5">
-                            {prospect.next_follow_up_at ? (
-                              <div>
-                                <p className="text-sm">
-                                  {formatDate(
-                                    prospect.next_follow_up_at
-                                  )}
+                              <>
+                                <p className="mt-2 font-semibold text-slate-300">
+                                  Not
+                                  completed
                                 </p>
 
                                 <p className="mt-1 text-xs text-slate-500">
-                                  {followUpTiming(
-                                    prospect.next_follow_up_at
-                                  )}
+                                  Run an
+                                  audit before
+                                  outreach.
                                 </p>
-                              </div>
-                            ) : (
-                              <span className="text-slate-500">
-                                None
-                              </span>
+                              </>
                             )}
-                          </td>
+                          </div>
 
-                          <td className="px-6 py-5">
-                            <div className="flex min-w-44 flex-col gap-2">
-                              {prospect.latestAudit && (
+                          <div className="rounded-xl bg-slate-950/60 p-4">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                              Contact
+                            </p>
+
+                            {hasContact ? (
+                              <>
+                                <p className="mt-2 truncate font-semibold text-cyan-300">
+                                  {prospect.contact_name ||
+                                    "Business Contact"}
+                                </p>
+
+                                {prospect.contact_title && (
+                                  <p className="mt-1 text-xs text-slate-400">
+                                    {
+                                      prospect.contact_title
+                                    }
+                                  </p>
+                                )}
+
+                                <p className="mt-2 truncate text-sm text-slate-300">
+                                  {
+                                    prospect.contact_email
+                                  }
+                                </p>
+                              </>
+                            ) : manualReview ? (
+                              <>
+                                <p className="mt-2 font-semibold text-red-300">
+                                  Manual
+                                  review
+                                  required
+                                </p>
+
+                                <p className="mt-1 text-xs leading-5 text-slate-500">
+                                  Automated
+                                  contact
+                                  discovery
+                                  did not
+                                  find a
+                                  usable
+                                  recipient.
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="mt-2 font-semibold text-amber-300">
+                                  No contact
+                                  yet
+                                </p>
+
+                                <p className="mt-1 text-xs text-slate-500">
+                                  Run the
+                                  pipeline to
+                                  search for
+                                  one.
+                                </p>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="rounded-xl bg-slate-950/60 p-4">
+                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                              Outreach
+                            </p>
+
+                            {isSent ? (
+                              <p className="mt-2 font-semibold text-emerald-300">
+                                Sent
+                              </p>
+                            ) : hasDraft ? (
+                              <>
+                                <p className="mt-2 font-semibold text-violet-300">
+                                  Draft
+                                  prepared
+                                </p>
+
+                                <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-400">
+                                  {
+                                    prospect.outreach_subject
+                                  }
+                                </p>
+                              </>
+                            ) : (
+                              <>
+                                <p className="mt-2 font-semibold text-slate-300">
+                                  Not
+                                  prepared
+                                </p>
+
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {manualReview
+                                    ? "A usable contact is required before outreach is generated."
+                                    : "No outreach draft yet."}
+                                </p>
+                              </>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* ACTIONS */}
+
+                        <div className="mt-6 flex flex-col justify-between gap-4 border-t border-slate-800 pt-6 lg:flex-row lg:items-center">
+                          <div className="flex flex-wrap gap-3">
+                            {prospect.website && (
+                              <a
+                                href={`/?businessName=${encodeURIComponent(
+                                  prospect.business_name
+                                )}&website=${encodeURIComponent(
+                                  prospect.website
+                                )}&city=${encodeURIComponent(
+                                  prospect.city ||
+                                    "Fort Collins"
+                                )}&industry=${encodeURIComponent(
+                                  prospect.industry ||
+                                    "HVAC"
+                                )}`}
+                                className="rounded-lg border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-800"
+                              >
+                                Run /
+                                View Audit
+                              </a>
+                            )}
+
+                            {!isSent &&
+                              !manualReview && (
                                 <button
                                   onClick={() =>
-                                    generateOutreach(
-                                      prospect
+                                    runPipeline(
+                                      prospect,
+                                      hasDraft
                                     )
                                   }
                                   disabled={
-                                    generatingOutreachFor ===
-                                    prospect.id
+                                    running
                                   }
-                                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500 disabled:opacity-50"
+                                  className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
-                                  {generatingOutreachFor ===
-                                  prospect.id
-                                    ? "Generating..."
-                                    : "Generate Outreach"}
+                                  {running
+                                    ? "Running Pipeline..."
+                                    : hasDraft
+                                    ? "Regenerate Contact + Email"
+                                    : "Prepare Outreach"}
                                 </button>
                               )}
 
-                              <button
-                                onClick={() =>
-                                  setFollowUpProspect(
-                                    prospect
-                                  )
-                                }
-                                className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-semibold hover:bg-slate-800"
+                            {hasDraft && (
+                              <a
+                                href={`/outreach?businessId=${encodeURIComponent(
+                                  prospect.id
+                                )}`}
+                                className="rounded-lg border border-violet-500/30 bg-violet-500/10 px-4 py-2.5 text-sm font-semibold text-violet-300 hover:bg-violet-500/20"
                               >
-                                Schedule Follow-Up
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    }
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
+                                Review
+                                Outreach →
+                              </a>
+                            )}
+                          </div>
 
-      {followUpProspect && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-7">
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="text-sm font-semibold uppercase tracking-wider text-blue-400">
-                  Follow-Up
-                </p>
-
-                <h3 className="mt-2 text-2xl font-bold">
-                  {followUpProspect.name}
-                </h3>
-              </div>
-
-              <button
-                onClick={() =>
-                  setFollowUpProspect(null)
-                }
-                className="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800"
-              >
-                Close
-              </button>
-            </div>
-
-            <p className="mt-6 text-sm text-slate-400">
-              When should this prospect appear
-              in your follow-up queue?
-            </p>
-
-            <div className="mt-5 grid grid-cols-3 gap-3">
-              <button
-                onClick={() =>
-                  scheduleFollowUp(
-                    followUpProspect,
-                    addDays(3)
-                  )
-                }
-                className="rounded-lg bg-blue-600 px-4 py-3 font-semibold hover:bg-blue-500"
-              >
-                3 Days
-              </button>
-
-              <button
-                onClick={() =>
-                  scheduleFollowUp(
-                    followUpProspect,
-                    addDays(5)
-                  )
-                }
-                className="rounded-lg bg-blue-600 px-4 py-3 font-semibold hover:bg-blue-500"
-              >
-                5 Days
-              </button>
-
-              <button
-                onClick={() =>
-                  scheduleFollowUp(
-                    followUpProspect,
-                    addDays(7)
-                  )
-                }
-                className="rounded-lg bg-blue-600 px-4 py-3 font-semibold hover:bg-blue-500"
-              >
-                7 Days
-              </button>
-            </div>
-
-            <div className="mt-6 border-t border-slate-800 pt-6">
-              <label className="text-sm font-medium text-slate-300">
-                Custom Date
-              </label>
-
-              <input
-                type="date"
-                value={customFollowUpDate}
-                onChange={(e) =>
-                  setCustomFollowUpDate(
-                    e.target.value
-                  )
-                }
-                className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-3"
-              />
-
-              <button
-                disabled={!customFollowUpDate}
-                onClick={() => {
-                  if (
-                    !customFollowUpDate
-                  ) {
-                    return;
-                  }
-
-                  scheduleFollowUp(
-                    followUpProspect,
-                    new Date(
-                      `${customFollowUpDate}T09:00:00`
-                    ).toISOString()
+                          <div className="text-xs text-slate-600">
+                            ID:{" "}
+                            {
+                              prospect.id
+                            }
+                          </div>
+                        </div>
+                      </div>
+                    </article>
                   );
-                }}
-                className="mt-4 w-full rounded-lg bg-emerald-600 px-4 py-3 font-semibold hover:bg-emerald-500 disabled:opacity-50"
-              >
-                Schedule Custom Follow-Up
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {outreach &&
-        outreachProspect && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-            <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-              <div className="flex items-start justify-between border-b border-slate-800 p-6">
-                <div>
-                  <p className="text-sm font-semibold uppercase tracking-wider text-blue-400">
-                    Outreach Agent
-                  </p>
-
-                  <h3 className="mt-2 text-2xl font-bold">
-                    {outreachProspect.name}
-                  </h3>
-
-                  <p className="mt-2 text-sm text-slate-400">
-                    {outreach.outreach_angle}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => {
-                    setOutreach(null);
-                    setOutreachProspect(
-                      null
-                    );
-                  }}
-                  className="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-800"
-                >
-                  Close
-                </button>
-              </div>
-
-              <div className="border-b border-slate-800 px-6 py-4">
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    ["email", "Email"],
-                    ["sms", "SMS"],
-                    ["call", "Call Opener"],
-                    [
-                      "follow_up",
-                      "Follow-Up",
-                    ],
-                  ].map(
-                    ([value, label]) => (
-                      <button
-                        key={value}
-                        onClick={() =>
-                          setOutreachTab(
-                            value as
-                              | "email"
-                              | "sms"
-                              | "call"
-                              | "follow_up"
-                          )
-                        }
-                        className={`rounded-lg px-4 py-2 text-sm font-semibold ${
-                          outreachTab ===
-                          value
-                            ? "bg-blue-600"
-                            : "bg-slate-800 hover:bg-slate-700"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    )
-                  )}
-                </div>
-              </div>
-
-              <div className="p-6">
-                {outreachTab ===
-                  "email" && (
-                  <>
-                    <p className="text-sm font-semibold text-slate-400">
-                      Subject
-                    </p>
-
-                    <div className="mt-2 rounded-xl border border-slate-800 bg-slate-950 p-4">
-                      {outreach.subject}
-                    </div>
-
-                    <p className="mt-6 text-sm font-semibold text-slate-400">
-                      Email
-                    </p>
-
-                    <div className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-5 leading-7">
-                      {outreach.email}
-                    </div>
-
-                    <button
-                      onClick={() =>
-                        copyText(
-                          `${outreach.subject}\n\n${outreach.email}`
-                        )
-                      }
-                      className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-                    >
-                      Copy Email
-                    </button>
-                  </>
-                )}
-
-                {outreachTab ===
-                  "sms" && (
-                  <>
-                    <div className="whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-5 leading-7">
-                      {outreach.sms}
-                    </div>
-
-                    <button
-                      onClick={() =>
-                        copyText(
-                          outreach.sms
-                        )
-                      }
-                      className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-                    >
-                      Copy SMS
-                    </button>
-                  </>
-                )}
-
-                {outreachTab ===
-                  "call" && (
-                  <>
-                    <div className="whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-5 leading-7">
-                      {outreach.call_opener}
-                    </div>
-
-                    <button
-                      onClick={() =>
-                        copyText(
-                          outreach.call_opener
-                        )
-                      }
-                      className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-                    >
-                      Copy Call Opener
-                    </button>
-                  </>
-                )}
-
-                {outreachTab ===
-                  "follow_up" && (
-                  <>
-                    <div className="whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-5 leading-7">
-                      {outreach.follow_up_email}
-                    </div>
-
-                    <button
-                      onClick={() =>
-                        copyText(
-                          outreach.follow_up_email
-                        )
-                      }
-                      className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold hover:bg-blue-500"
-                    >
-                      Copy Follow-Up
-                    </button>
-                  </>
-                )}
-
-                <div className="mt-8 flex flex-wrap gap-3 border-t border-slate-800 pt-6">
-                  <button
-                    onClick={async () => {
-                      await updateStatus(
-                        outreachProspect.id,
-                        "contacted"
-                      );
-                    }}
-                    className="rounded-lg bg-emerald-600 px-5 py-3 font-semibold hover:bg-emerald-500"
-                  >
-                    Mark Contacted
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setFollowUpProspect(
-                        outreachProspect
-                      );
-
-                      setOutreach(null);
-                    }}
-                    className="rounded-lg border border-blue-500/40 px-5 py-3 font-semibold text-blue-300 hover:bg-blue-500/10"
-                  >
-                    Schedule Follow-Up
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+                }
+              )}
+            </section>
+          )}
+      </div>
     </main>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  valueClass = "",
+}: {
+  label: string;
+
+  value: number;
+
+  valueClass?: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <p className="text-sm text-slate-400">
+        {
+          label
+        }
+      </p>
+
+      <p
+        className={`mt-2 text-4xl font-bold ${valueClass}`}
+      >
+        {
+          value
+        }
+      </p>
+    </div>
   );
 }

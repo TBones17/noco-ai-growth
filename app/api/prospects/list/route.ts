@@ -26,6 +26,10 @@ export async function GET() {
       }
     );
 
+    // ==================================================
+    // 1. LOAD BUSINESSES
+    // ==================================================
+
     const {
       data: businesses,
       error: businessesError,
@@ -50,6 +54,11 @@ export async function GET() {
         contact_title,
         contact_linkedin,
 
+        contact_quality,
+        contact_quality_reason,
+        contact_source,
+        contact_verified,
+
         email_discovery_status,
         email_discovery_checked_at,
 
@@ -70,6 +79,10 @@ export async function GET() {
         `Unable to load businesses: ${businessesError.message}`
       );
     }
+
+    // ==================================================
+    // 2. LOAD AUDITS
+    // ==================================================
 
     const {
       data: audits,
@@ -94,6 +107,10 @@ export async function GET() {
         `Unable to load audits: ${auditsError.message}`
       );
     }
+
+    // ==================================================
+    // 3. LOAD OPPORTUNITIES
+    // ==================================================
 
     const {
       data: opportunities,
@@ -120,6 +137,10 @@ export async function GET() {
       );
     }
 
+    // ==================================================
+    // 4. BUILD PROSPECTS IN FRONTEND-FRIENDLY SHAPE
+    // ==================================================
+
     const prospects =
       (businesses || []).map(
         (business) => {
@@ -139,13 +160,138 @@ export async function GET() {
                 ) || null
               : null;
 
+          const hasUsableContact =
+            Boolean(
+              business.contact_email
+            );
+
+          const hasDraft =
+            Boolean(
+              business.outreach_subject &&
+              business.outreach_email
+            );
+
+          const effectiveOutreachStatus =
+            business.outreach_status === "sent"
+              ? "sent"
+              : hasUsableContact && hasDraft
+              ? business.outreach_status ||
+                "draft_ready"
+              : null;
+
           return {
-            ...business,
-            latestAudit,
-            topOpportunity,
+            id:
+              business.id,
+
+            business_name:
+              business.name,
+
+            website:
+              business.website,
+
+            city:
+              business.city,
+
+            state:
+              business.state,
+
+            industry:
+              business.industry,
+
+            status:
+              business.status,
+
+            audit_status:
+              latestAudit
+                ? "completed"
+                : "not_completed",
+
+            audit_id:
+              latestAudit?.id || null,
+
+            top_opportunity:
+              topOpportunity?.title ||
+              null,
+
+            research_confidence:
+              latestAudit?.research_confidence ??
+              null,
+
+            contact_email:
+              business.contact_email,
+
+            contact_name:
+              business.contact_name,
+
+            contact_title:
+              business.contact_title,
+
+            contact_linkedin:
+              business.contact_linkedin,
+
+            contact_quality:
+              business.contact_quality,
+
+            contact_quality_reason:
+              business.contact_quality_reason,
+
+            contact_verified:
+              business.contact_verified,
+
+            contact_source:
+              business.contact_source,
+
+            email_discovery_status:
+              business.email_discovery_status,
+
+            email_discovery_checked_at:
+              business.email_discovery_checked_at,
+
+            outreach_status:
+              effectiveOutreachStatus,
+
+            outreach_subject:
+              hasUsableContact
+                ? business.outreach_subject
+                : null,
+
+            outreach_email:
+              hasUsableContact
+                ? business.outreach_email
+                : null,
+
+            outreach_generated_at:
+              hasUsableContact
+                ? business.outreach_generated_at
+                : null,
+
+            outreach_sent_at:
+              business.outreach_sent_at,
+
+            next_follow_up_at:
+              business.next_follow_up_at,
+
+            last_contacted_at:
+              business.last_contacted_at,
+
+            notes:
+              business.notes,
+
+            do_not_contact:
+              business.do_not_contact,
+
+            created_at:
+              business.created_at,
+
+            updated_at:
+              business.updated_at,
           };
         }
       );
+
+    // ==================================================
+    // 5. SUMMARY COUNTS
+    // ==================================================
 
     const totalProspects =
       prospects.length;
@@ -153,9 +299,8 @@ export async function GET() {
     const auditedCount =
       prospects.filter(
         (prospect) =>
-          Boolean(
-            prospect.latestAudit
-          )
+          prospect.audit_status ===
+          "completed"
       ).length;
 
     const contactedCount =
@@ -170,9 +315,8 @@ export async function GET() {
     const missingEmailCount =
       prospects.filter(
         (prospect) =>
-          Boolean(
-            prospect.latestAudit
-          ) &&
+          prospect.audit_status ===
+            "completed" &&
           !prospect.contact_email &&
           !prospect.do_not_contact
       ).length;
@@ -189,7 +333,9 @@ export async function GET() {
       prospects.filter(
         (prospect) =>
           Boolean(
-            prospect.outreach_email
+            prospect.contact_email &&
+              prospect.outreach_email &&
+              prospect.outreach_subject
           ) &&
           prospect.outreach_status !==
             "sent" &&
@@ -210,6 +356,17 @@ export async function GET() {
           "not_found"
       ).length;
 
+    const manualReviewCount =
+      prospects.filter(
+        (prospect) =>
+          prospect.email_discovery_status ===
+          "manual_review"
+      ).length;
+
+    // ==================================================
+    // 6. RETURN
+    // ==================================================
+
     return NextResponse.json({
       success: true,
 
@@ -225,6 +382,7 @@ export async function GET() {
         outreachReadyCount,
         outreachSentCount,
         discoveryNotFoundCount,
+        manualReviewCount,
       },
 
       prospects,
