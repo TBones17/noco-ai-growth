@@ -68,6 +68,11 @@ export async function GET() {
         outreach_generated_at,
         outreach_sent_at,
 
+        follow_up_count,
+        follow_up_email,
+        follow_up_generated_at,
+        replied_at,
+
         do_not_contact
       `)
       .order("created_at", {
@@ -138,7 +143,7 @@ export async function GET() {
     }
 
     // ==================================================
-    // 4. BUILD PROSPECTS IN FRONTEND-FRIENDLY SHAPE
+    // 4. BUILD PROSPECTS
     // ==================================================
 
     const prospects =
@@ -274,6 +279,18 @@ export async function GET() {
             last_contacted_at:
               business.last_contacted_at,
 
+            follow_up_count:
+              business.follow_up_count || 0,
+
+            follow_up_email:
+              business.follow_up_email,
+
+            follow_up_generated_at:
+              business.follow_up_generated_at,
+
+            replied_at:
+              business.replied_at,
+
             notes:
               business.notes,
 
@@ -363,6 +380,37 @@ export async function GET() {
           "manual_review"
       ).length;
 
+    const now =
+      Date.now();
+
+    const followUpsDueCount =
+      prospects.filter(
+        (prospect) => {
+          if (
+            prospect.outreach_status !== "sent" ||
+            prospect.replied_at ||
+            !prospect.next_follow_up_at ||
+            prospect.do_not_contact
+          ) {
+            return false;
+          }
+
+          return (
+            new Date(
+              prospect.next_follow_up_at
+            ).getTime() <= now
+          );
+        }
+      ).length;
+
+    const repliedCount =
+      prospects.filter(
+        (prospect) =>
+          Boolean(
+            prospect.replied_at
+          )
+      ).length;
+
     // ==================================================
     // 6. RETURN
     // ==================================================
@@ -383,6 +431,8 @@ export async function GET() {
         outreachSentCount,
         discoveryNotFoundCount,
         manualReviewCount,
+        followUpsDueCount,
+        repliedCount,
       },
 
       prospects,

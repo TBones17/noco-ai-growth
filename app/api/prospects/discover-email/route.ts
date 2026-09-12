@@ -30,6 +30,12 @@ type WebsiteEmailCandidate = {
   score: number;
 };
 
+type FacebookEmailCandidate = {
+  email: string;
+  pageUrl: string;
+  score: number;
+};
+
 type ContactQuality = {
   grade: "A" | "B" | "C" | "D" | "F";
   reason: string;
@@ -469,14 +475,127 @@ export async function POST(request: Request) {
     }
 
     // ==================================================
-    // STEP 2 — PROSPEO FALLBACK
+    // STEP 2 — FREE FACEBOOK DISCOVERY
+    // ==================================================
+
+    console.log(
+      "FACEBOOK EMAIL DISCOVERY:",
+      business.name
+    );
+
+    const facebookResult =
+      await discoverFromFacebook(
+        websiteUrl,
+        domain
+      );
+
+    if (facebookResult) {
+      console.log(
+        "FACEBOOK EMAIL FOUND:",
+        facebookResult.email,
+        facebookResult.pageUrl
+      );
+
+      const quality =
+        classifyPublicEmail(
+          facebookResult.email,
+          domain,
+          "Facebook"
+        );
+
+      const now =
+        new Date().toISOString();
+
+      const newOutreachStatus =
+        business.outreach_email
+          ? "queued"
+          : business.outreach_status ||
+            "not_ready";
+
+      const {
+        data: updated,
+        error: updateError,
+      } = await supabase
+        .from("businesses")
+        .update({
+          contact_email:
+            facebookResult.email,
+          contact_name: null,
+          contact_title: null,
+          contact_linkedin: null,
+          contact_quality:
+            quality.grade,
+          contact_quality_reason:
+            quality.reason,
+          contact_source:
+            "facebook",
+          contact_verified: false,
+          outreach_status:
+            newOutreachStatus,
+          email_discovery_status:
+            "found",
+          email_discovery_checked_at:
+            now,
+          updated_at: now,
+        })
+        .eq("id", businessId)
+        .select(`
+          id,
+          name,
+          contact_email,
+          contact_name,
+          contact_title,
+          contact_linkedin,
+          contact_quality,
+          contact_quality_reason,
+          contact_source,
+          contact_verified,
+          outreach_status,
+          email_discovery_status,
+          email_discovery_checked_at
+        `)
+        .maybeSingle();
+
+      if (updateError) {
+        throw new Error(
+          `Facebook email found but could not be saved: ${updateError.message}`
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        found: true,
+        cached: false,
+        source: "facebook",
+        contact: {
+          email:
+            facebookResult.email,
+          name: null,
+          title: null,
+          linkedin: null,
+          quality:
+            quality.grade,
+          qualityReason:
+            quality.reason,
+          verified: false,
+        },
+        facebookSource:
+          facebookResult.pageUrl,
+        prospect: updated,
+        message:
+          `Public business email found from ${business.name}'s Facebook presence.`,
+      });
+    }
+
+    // ==================================================
+    // STEP 3 — PROSPEO FALLBACK
     // ==================================================
 
     if (!prospeoApiKey) {
       await saveFailedDiscovery(
         supabase,
         businessId,
-        "No public website email was found and Prospeo is not configured."
+        "No public website or Facebook email was found and Prospeo is not configured."
       );
 
       return NextResponse.json({
@@ -495,7 +614,7 @@ export async function POST(request: Request) {
     }
 
     console.log(
-      "WEBSITE SEARCH FAILED — TRYING PROSPEO:",
+      "FREE CONTACT SEARCH FAILED — TRYING PROSPEO:",
       business.name
     );
 
@@ -554,7 +673,7 @@ export async function POST(request: Request) {
       await saveFailedDiscovery(
         supabase,
         businessId,
-        "No website email or Prospeo contacts were found."
+        "No website, Facebook, or Prospeo contacts were found."
       );
 
       return NextResponse.json({
@@ -568,7 +687,7 @@ export async function POST(request: Request) {
         },
 
         message:
-          `No public website email or Prospeo contact was found for ${business.name}.`,
+          `No public website, Facebook, or Prospeo contact was found for ${business.name}.`,
       });
     }
 
@@ -1117,6 +1236,37 @@ function classifyWebsiteEmail(
   };
 }
 
+function classifyPublicEmail(
+  email: string,
+  companyDomain: string,
+  sourceLabel: string
+): ContactQuality {
+  const [localPart, emailDomain] =
+    email.toLowerCase().split("@");
+
+  const sameDomain =
+    normalizeHostname(emailDomain || "") ===
+    normalizeHostname(companyDomain);
+
+  if (
+    sameDomain &&
+    localPart &&
+    !GENERIC_LOCAL_PARTS.has(localPart)
+  ) {
+    return {
+      grade: "C",
+      reason:
+        `Named or non-generic company-domain email found publicly on ${sourceLabel}, but mailbox ownership was not independently verified.`,
+    };
+  }
+
+  return {
+    grade: "D",
+    reason:
+      `Public business email found on ${sourceLabel}; useful for outreach but not independently verified or tied to a confirmed decision-maker.`,
+  };
+}
+
 function classifySavedEmail(
   email: string,
   contactName?: string | null,
@@ -1308,6 +1458,185 @@ async function discoverFromWebsite(
 
     return null;
   }
+}
+
+async function discoverFromFacebook(
+  websiteUrl: string,
+  companyDomain: string
+): Promise<FacebookEmailCandidate | null> {
+  try {
+    const homepage =
+      await fetchHtml(websiteUrl);
+
+    if (!homepage) return null;
+
+    const facebookUrls =
+      extractFacebookLinks(
+        homepage,
+        websiteUrl
+      ).slice(0, 3);
+
+    if (facebookUrls.length === 0) {
+      return null;
+    }
+
+    const candidates:
+      FacebookEmailCandidate[] = [];
+
+    for (const facebookUrl of facebookUrls) {
+      const html =
+        await fetchHtml(facebookUrl);
+
+      if (!html) continue;
+
+      const emails =
+        extractEmails(html);
+
+      for (const email of emails) {
+        const score =
+          scorePublicSocialEmail(
+            email,
+            companyDomain
+          );
+
+        if (score > 0) {
+          candidates.push({
+            email,
+            pageUrl:
+              facebookUrl,
+            score,
+          });
+        }
+      }
+    }
+
+    return (
+      candidates.sort(
+        (a, b) =>
+          b.score - a.score
+      )[0] || null
+    );
+  } catch (error) {
+    console.error(
+      "FACEBOOK DISCOVERY FAILED:",
+      error
+    );
+    return null;
+  }
+}
+
+function extractFacebookLinks(
+  html: string,
+  baseUrl: string
+) {
+  const links: string[] = [];
+  const regex =
+    /href\s*=\s*["']([^"'#]+)["']/gi;
+
+  let match:
+    RegExpExecArray | null;
+
+  while (
+    (match = regex.exec(html))
+  ) {
+    try {
+      const url =
+        new URL(
+          decodeBasicEntities(
+            match[1]
+          ),
+          baseUrl
+        );
+
+      const host =
+        normalizeHostname(
+          url.hostname
+        );
+
+      if (
+        host === "facebook.com" ||
+        host.endsWith(
+          ".facebook.com"
+        )
+      ) {
+        // Ignore generic Facebook navigation/share links.
+        const path =
+          url.pathname.toLowerCase();
+
+        if (
+          path.startsWith("/sharer") ||
+          path.startsWith("/share") ||
+          path === "/" ||
+          path.startsWith("/plugins")
+        ) {
+          continue;
+        }
+
+        url.hash = "";
+        links.push(
+          url.toString()
+        );
+      }
+    } catch {
+      // Ignore malformed links.
+    }
+  }
+
+  return [
+    ...new Set(links),
+  ];
+}
+
+function scorePublicSocialEmail(
+  email: string,
+  companyDomain: string
+) {
+  const [localPart, emailDomain] =
+    email.toLowerCase().split("@");
+
+  if (
+    !localPart ||
+    !emailDomain
+  ) {
+    return -100;
+  }
+
+  // Avoid accidentally collecting Facebook/Meta operational addresses.
+  if (
+    emailDomain.includes(
+      "facebook.com"
+    ) ||
+    emailDomain.includes(
+      "meta.com"
+    )
+  ) {
+    return -100;
+  }
+
+  let score = 10;
+
+  if (
+    normalizeHostname(
+      emailDomain
+    ) ===
+    normalizeHostname(
+      companyDomain
+    )
+  ) {
+    score += 100;
+  }
+
+  if (
+    !GENERIC_LOCAL_PARTS.has(
+      localPart
+    )
+  ) {
+    score += 30;
+  } else {
+    score += 10;
+  }
+
+  return score;
 }
 
 async function fetchHtml(
