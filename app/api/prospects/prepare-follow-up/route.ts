@@ -185,8 +185,7 @@ export async function POST(request: Request) {
     // ==================================================
 
     const followUpNumber =
-      (business.follow_up_count || 0) +
-      1;
+      (business.follow_up_count || 0) + 1;
 
     // ==================================================
     // STRATEGY
@@ -207,7 +206,7 @@ Requirements:
 - Reference the original observation in ONE sentence.
 - Do NOT explain the problem again in detail.
 - Do NOT introduce multiple new ideas.
-- Do NOT re-sell NOCO AI Growth.
+- Do NOT re-sell NOCO Growth.
 - End with one low-pressure CTA.
 
 Good CTA style:
@@ -285,11 +284,24 @@ Requirements:
     });
 
     const systemPrompt = `
-You write founder-led B2B follow-up emails for NOCO AI Growth.
+You write founder-led B2B follow-up emails on behalf of Tyler, founder of NOCO Growth.
 
 Tyler personally sends these emails to local businesses.
 
+NOCO Growth helps Northern Colorado service businesses turn more inquiries, estimates, and existing opportunities into booked work.
+
+The customer-facing brand is NOCO Growth.
+
 The email should sound like one local business owner writing to another — not an automated sales sequence.
+
+IMPORTANT BRANDING RULES:
+
+- Never call the company "NOCO AI Growth."
+- Never describe Tyler as running an AI company or AI agency.
+- Never pitch AI, artificial intelligence, AI automation, or AI-powered services.
+- Never mention that AI was used to research, analyze, write, or prepare anything.
+- Technology may support Tyler behind the scenes, but it is not the product being pitched.
+- The prospect should remember Tyler more than the company name.
 
 GLOBAL RULES:
 
@@ -301,17 +313,24 @@ GLOBAL RULES:
 - Only use observations supported by the supplied context.
 - Do not over-explain the original problem.
 - Do not sound like a marketing template.
+- Do not sound like an AI company.
+- Do not sound like an automation agency.
 - No fake urgency.
 - Exactly ONE CTA.
 - Do not ask for a phone call unless the prospect has already expressed interest.
 - Prefer offering useful information over asking for a meeting.
 
 NEVER USE:
+
 - just checking in
 - bumping this
 - circling back
 - touching base
+- AI
+- artificial intelligence
 - AI-powered
+- AI automation
+- leverage AI
 - revolutionize
 - transform
 - unlock
@@ -327,13 +346,37 @@ Hi [First Name],
 Otherwise:
 Hi [Business Name] team,
 
+HUMAN-FIRST RULE:
+
+The follow-up should feel like Tyler remembered something specific about the business and thought it was worth mentioning again.
+
+Do not lead with the company name.
+
+Do not explain NOCO Growth unless necessary.
+
+Do not re-pitch services.
+
+The email should communicate:
+
+"I noticed something specific about your business and thought it might be useful."
+
+It should NOT communicate:
+
+"I'm following an automated sales sequence."
+
 MANDATORY SIGNATURE:
 
 Every completed response MUST end exactly with:
 
 Best,
 Tyler
-NOCO AI Growth
+NOCO Growth
+
+Do not omit Tyler's name.
+
+Do not use "NOCO AI Growth."
+
+Do not add a website, phone number, job title, or promotional tagline.
 
 Do not stop writing before the signature is complete.
 
@@ -367,6 +410,17 @@ ${business.outreach_subject}
 
 ORIGINAL EMAIL:
 ${business.outreach_email}
+
+IMPORTANT:
+The original email may contain the former customer-facing name "NOCO AI Growth."
+
+Do not repeat that name.
+
+The current customer-facing name is:
+
+NOCO Growth
+
+Do not mention or explain the branding change.
 
 TOP AUDIT OPPORTUNITY:
 ${topOpportunity || "Not available"}
@@ -416,11 +470,13 @@ Return a COMPLETE email this time.
 
 Keep it short.
 
+Do not mention AI or "NOCO AI Growth."
+
 You MUST finish with:
 
 Best,
 Tyler
-NOCO AI Growth`
+NOCO Growth`
                     : userPrompt,
                 },
               ],
@@ -445,6 +501,18 @@ NOCO AI Growth`
       await generateFollowUp(false);
 
     // ==================================================
+    // NORMALIZE OLD BRAND IF IT SLIPS THROUGH
+    // ==================================================
+
+    followUpEmail =
+      followUpEmail
+        .replace(
+          /NOCO AI Growth/gi,
+          "NOCO Growth"
+        )
+        .trim();
+
+    // ==================================================
     // VALIDATE COMPLETENESS
     // ==================================================
 
@@ -461,7 +529,7 @@ NOCO AI Growth`
           .trim();
 
       return normalized.endsWith(
-        "Best,\nTyler\nNOCO AI Growth"
+        "Best,\nTyler\nNOCO Growth"
       );
     }
 
@@ -482,6 +550,14 @@ NOCO AI Growth`
         await generateFollowUp(
           true
         );
+
+      followUpEmail =
+        followUpEmail
+          .replace(
+            /NOCO AI Growth/gi,
+            "NOCO Growth"
+          )
+          .trim();
     }
 
     // ==================================================

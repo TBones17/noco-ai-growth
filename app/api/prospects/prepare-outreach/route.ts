@@ -182,7 +182,7 @@ export async function POST(request: Request) {
     const hasNamedContact =
       Boolean(
         business.contact_name &&
-        contactFirstName
+          contactFirstName
       );
 
     const contactContext =
@@ -222,15 +222,26 @@ Do NOT invent a person's name.
     // --------------------------------------------------
 
     const prompt = `
-You write highly personalized cold emails for NOCO AI Growth.
+You write highly personalized cold emails on behalf of Tyler, founder of NOCO Growth.
 
-NOCO AI Growth helps local service businesses improve lead conversion, follow-up, customer reactivation, and sales processes using practical automation.
+NOCO Growth helps Northern Colorado service businesses turn more inquiries, estimates, and existing opportunities into booked work.
+
+The customer-facing brand is NOCO Growth.
+
+IMPORTANT BRANDING RULE:
+
+Never call the company "NOCO AI Growth" in the email.
+Never describe Tyler as running an AI company or AI agency.
+Never pitch AI, artificial intelligence, AI automation, or AI-powered services.
+Do not mention that AI was used to research, analyze, or write anything.
+
+Technology and automation may support the work behind the scenes, but the prospect should experience Tyler as a knowledgeable local business owner focused on practical growth opportunities.
 
 Your job is NOT to write a sales pitch.
 
 Your job is to start a genuine conversation with this business.
 
-The recipient should feel that a real person researched their company and noticed one specific opportunity that may help them generate or recover more revenue.
+The recipient should feel that Tyler personally researched their company and noticed one specific opportunity that may help them generate, convert, or recover more revenue.
 
 --------------------------------------------------
 BUSINESS
@@ -268,9 +279,9 @@ PRIMARY OBJECTIVE
 
 Write a short cold email designed to earn a reply.
 
-Do NOT try to sell NOCO AI Growth in the first email.
+Do NOT try to sell NOCO Growth in the first email.
 
-Do NOT explain everything we could do.
+Do NOT explain everything Tyler could do for the business.
 
 Choose ONE compelling opportunity from the audit.
 
@@ -308,19 +319,26 @@ The tone should be:
 - curious
 - helpful
 - conversational
+- human
 
 It should NOT sound like:
 
 - a marketing agency
 - an AI-generated email
+- an AI company
+- an automation agency
 - a corporate salesperson
 - a consultant delivering a report
 - a mass-email campaign
 
 Avoid buzzwords.
 
-Avoid phrases like:
+Do NOT use phrases such as:
 
+- AI
+- artificial intelligence
+- AI-powered
+- AI automation
 - leverage AI
 - unlock growth
 - optimize your business
@@ -330,6 +348,8 @@ Avoid phrases like:
 - transform your business
 - synergy
 - streamline operations
+
+Focus on the prospect's business and the opportunity Tyler noticed.
 
 --------------------------------------------------
 EMAIL STRUCTURE
@@ -343,7 +363,7 @@ Ideal structure:
 
 1. Natural greeting.
 
-2. One sentence showing that we actually looked at the business.
+2. One sentence showing that Tyler actually looked at the business.
 
 3. Mention ONE specific observation or opportunity.
 
@@ -411,6 +431,24 @@ Never fabricate:
 unless explicitly supported by the audit.
 
 --------------------------------------------------
+HUMAN-FIRST RULE
+--------------------------------------------------
+
+The prospect should remember Tyler more than the company name.
+
+Do not lead with NOCO Growth.
+
+Do not describe the company unless doing so is necessary to answer the prospect's likely question.
+
+The email should primarily communicate:
+
+"I looked at your business, noticed something specific, and thought it might be useful to you."
+
+It should not communicate:
+
+"I run an agency and want to sell you services."
+
+--------------------------------------------------
 SUBJECT LINE
 --------------------------------------------------
 
@@ -448,6 +486,7 @@ GUARANTEED
 MONEY
 OFFER
 SALE
+AI
 
 --------------------------------------------------
 SIGNATURE
@@ -457,11 +496,17 @@ End the email exactly with:
 
 Best,
 Tyler
-NOCO AI Growth
+NOCO Growth
+
+Do not omit Tyler's name.
+
+Do not use "NOCO AI Growth."
 
 Do not add a website.
 
 Do not add a phone number.
+
+Do not add a job title.
 
 Do not add additional promotional language.
 
@@ -479,6 +524,10 @@ Before returning the email, silently check:
 6. Does it avoid sounding like a sales template?
 7. Would a local HVAC owner understand the potential business value immediately?
 8. Did you avoid claiming that something is broken unless the audit proves it?
+9. Is Tyler clearly the human sender?
+10. Is the customer-facing brand written only as "NOCO Growth"?
+11. Is there zero mention of AI, artificial intelligence, or an AI agency?
+12. Does the email end exactly with the required signature?
 
 If any answer is no, rewrite it before returning.
 
@@ -593,7 +642,48 @@ Return only data matching the required JSON schema.
       "Personalized from the prospect audit.";
 
     // --------------------------------------------------
-    // 7. SAVE DRAFT
+    // 7. ENFORCE CUSTOMER-FACING BRAND
+    // --------------------------------------------------
+
+    outreach.email =
+      outreach.email
+        .replace(
+          /NOCO AI Growth/gi,
+          "NOCO Growth"
+        )
+        .trim();
+
+    // Ensure every generated initial email has
+    // the exact human-first signature we want.
+
+    const signature =
+      "Best,\nTyler\nNOCO Growth";
+
+    const signaturePattern =
+      /Best,\s*\n\s*Tyler\s*\n\s*NOCO Growth\s*$/i;
+
+    if (
+      !signaturePattern.test(
+        outreach.email
+      )
+    ) {
+      // Remove a trailing "Best," signature if the
+      // model produced a slightly different variation.
+
+      outreach.email =
+        outreach.email
+          .replace(
+            /\n+Best,[\s\S]*$/i,
+            ""
+          )
+          .trim();
+
+      outreach.email =
+        `${outreach.email}\n\n${signature}`;
+    }
+
+    // --------------------------------------------------
+    // 8. SAVE DRAFT
     // --------------------------------------------------
 
     const now =
@@ -668,7 +758,7 @@ Return only data matching the required JSON schema.
     );
 
     // --------------------------------------------------
-    // 8. SUCCESS
+    // 9. SUCCESS
     // --------------------------------------------------
 
     return NextResponse.json({

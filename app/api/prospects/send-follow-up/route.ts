@@ -213,10 +213,13 @@ export async function POST(request: Request) {
         apiKey,
       });
 
+    // Prospect-facing sender identity.
+    // Keep the existing verified sending address,
+    // but show Tyler as the human sender.
     const sentFrom =
       new Sender(
         fromEmail,
-        "NOCO AI Growth"
+        "Tyler | NOCO Growth"
       );
 
     const recipients = [
