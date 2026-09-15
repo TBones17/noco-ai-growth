@@ -173,13 +173,32 @@ export async function GET() {
           const hasDraft =
             Boolean(
               business.outreach_subject &&
-              business.outreach_email
+                business.outreach_email
+            );
+
+          // ------------------------------------------------
+          // SENT STATUS SAFETY
+          // ------------------------------------------------
+          //
+          // outreach_sent_at is definitive evidence that
+          // the send completed.
+          //
+          // This protects the UI if outreach_status is ever
+          // stale, missing, or overwritten unexpectedly.
+          // ------------------------------------------------
+
+          const wasSent =
+            business.outreach_status ===
+              "sent" ||
+            Boolean(
+              business.outreach_sent_at
             );
 
           const effectiveOutreachStatus =
-            business.outreach_status === "sent"
+            wasSent
               ? "sent"
-              : hasUsableContact && hasDraft
+              : hasUsableContact &&
+                hasDraft
               ? business.outreach_status ||
                 "draft_ready"
               : null;
@@ -387,7 +406,8 @@ export async function GET() {
       prospects.filter(
         (prospect) => {
           if (
-            prospect.outreach_status !== "sent" ||
+            prospect.outreach_status !==
+              "sent" ||
             prospect.replied_at ||
             !prospect.next_follow_up_at ||
             prospect.do_not_contact

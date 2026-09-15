@@ -7,6 +7,10 @@ import {
 } from "mailersend";
 import { createClient } from "@supabase/supabase-js";
 
+function normalizeEmail(value: string) {
+  return value.trim().toLowerCase();
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -37,6 +41,9 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const requestedRecipient =
+      normalizeEmail(to);
 
     // ----------------------------------
     // ENVIRONMENT VARIABLES
@@ -103,7 +110,8 @@ export async function POST(request: Request) {
         name,
         contact_email,
         do_not_contact,
-        outreach_status
+        outreach_status,
+        outreach_sent_at
         `
       )
       .eq("id", businessId)
@@ -132,20 +140,87 @@ export async function POST(request: Request) {
     }
 
     // ----------------------------------
-    // PREVENT ACCIDENTAL DOUBLE SEND
+    // DUPLICATE INITIAL OUTREACH CHECK
+    // ----------------------------------
+    //
+    // Either field is sufficient evidence
+    // that initial outreach already occurred.
     // ----------------------------------
 
     if (
       business.outreach_status ===
-      "sent"
+        "sent" ||
+      Boolean(
+        business.outreach_sent_at
+      )
     ) {
+      console.warn(
+        `BLOCKED DUPLICATE OUTREACH: ${business.name} (${business.id})`
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          alreadySent: true,
+          error:
+            "Initial outreach has already been sent to this prospect. Duplicate send blocked.",
+        },
+        { status: 409 }
+      );
+    }
+
+    // ----------------------------------
+    // SAVED CONTACT REQUIRED
+    // ----------------------------------
+
+    if (!business.contact_email) {
+      console.warn(
+        `BLOCKED OUTREACH WITHOUT SAVED CONTACT: ${business.name} (${business.id})`
+      );
+
       return NextResponse.json(
         {
           success: false,
           error:
-            "Outreach has already been sent to this prospect.",
+            "This prospect does not have a saved contact email. Save the contact before sending outreach.",
         },
-        { status: 400 }
+        { status: 409 }
+      );
+    }
+
+    const savedRecipient =
+      normalizeEmail(
+        business.contact_email
+      );
+
+    // ----------------------------------
+    // RECIPIENT INTEGRITY CHECK
+    // ----------------------------------
+    //
+    // Never allow the send request to pair
+    // one business ID with another business's
+    // email address.
+    //
+    // If the recipient needs to change, update
+    // the CRM contact first, then send.
+    // ----------------------------------
+
+    if (
+      requestedRecipient !==
+      savedRecipient
+    ) {
+      console.warn(
+        `BLOCKED RECIPIENT MISMATCH: ${business.name} (${business.id}) saved=${savedRecipient} requested=${requestedRecipient}`
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          recipientMismatch: true,
+          error:
+            "Recipient does not match this prospect's saved contact email. Update the prospect contact first, then send outreach.",
+        },
+        { status: 409 }
       );
     }
 
@@ -158,17 +233,19 @@ export async function POST(request: Request) {
         apiKey,
       });
 
-    // Prospect-facing sender identity:
-    // keep the same verified email address,
-    // but present Tyler as the human sender.
     const sentFrom =
       new Sender(
         fromEmail,
         "Tyler | NOCO Growth"
       );
 
+    // IMPORTANT:
+    // Send to the CRM's saved recipient,
+    // not directly to caller-provided input.
     const recipients = [
-      new Recipient(to),
+      new Recipient(
+        savedRecipient
+      ),
     ];
 
     // ----------------------------------
@@ -198,7 +275,7 @@ export async function POST(request: Request) {
         .setHtml(htmlMessage);
 
     console.log(
-      `SENDING OUTREACH: ${business.name} -> ${to}`
+      `SENDING OUTREACH: ${business.name} -> ${savedRecipient}`
     );
 
     // ----------------------------------
@@ -232,6 +309,14 @@ export async function POST(request: Request) {
     // ----------------------------------
     // UPDATE CRM / PROSPECT
     // ----------------------------------
+    //
+    // We intentionally DO NOT update
+    // contact_email here.
+    //
+    // Sending outreach should record the
+    // send, not silently change who the
+    // prospect's contact is.
+    // ----------------------------------
 
     const {
       data: updated,
@@ -239,8 +324,6 @@ export async function POST(request: Request) {
     } = await supabase
       .from("businesses")
       .update({
-        contact_email: to,
-
         status: "contacted",
 
         outreach_status: "sent",
@@ -290,9 +373,11 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
 
-      sentTo: to,
+      sentTo:
+        savedRecipient,
 
-      prospect: updated,
+      prospect:
+        updated,
 
       result:
         result ?? null,
