@@ -1,10 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  MailerSend,
-  EmailParams,
-  Sender,
-  Recipient,
-} from "mailersend";
+import { Resend } from "resend";
 import { createClient } from "@supabase/supabase-js";
 
 function normalizeEmail(value: string) {
@@ -50,7 +45,7 @@ export async function POST(request: Request) {
     // ----------------------------------
 
     const apiKey =
-      process.env.MAILERSEND_API_KEY;
+      process.env.RESEND_API_KEY;
 
     const fromEmail =
       process.env.OUTREACH_FROM_EMAIL;
@@ -63,7 +58,7 @@ export async function POST(request: Request) {
 
     if (!apiKey) {
       throw new Error(
-        "MAILERSEND_API_KEY is missing."
+        "RESEND_API_KEY is missing."
       );
     }
 
@@ -225,28 +220,11 @@ export async function POST(request: Request) {
     }
 
     // ----------------------------------
-    // MAILERSEND CLIENT
+    // RESEND CLIENT
     // ----------------------------------
 
-    const mailerSend =
-      new MailerSend({
-        apiKey,
-      });
-
-    const sentFrom =
-      new Sender(
-        fromEmail,
-        "Tyler | NOCO Growth"
-      );
-
-    // IMPORTANT:
-    // Send to the CRM's saved recipient,
-    // not directly to caller-provided input.
-    const recipients = [
-      new Recipient(
-        savedRecipient
-      ),
-    ];
+    const resend =
+      new Resend(apiKey);
 
     // ----------------------------------
     // BUILD HTML EMAIL
@@ -266,30 +244,67 @@ export async function POST(request: Request) {
         })
         .join("");
 
-    const emailParams =
-      new EmailParams()
-        .setFrom(sentFrom)
-        .setTo(recipients)
-        .setSubject(subject)
-        .setText(message)
-        .setHtml(htmlMessage);
-
     console.log(
-      `SENDING OUTREACH: ${business.name} -> ${savedRecipient}`
+      `SENDING OUTREACH VIA RESEND: ${business.name} -> ${savedRecipient}`
     );
 
     // ----------------------------------
     // SEND EMAIL
     // ----------------------------------
+    //
+    // IMPORTANT:
+    // Send to the CRM's saved recipient,
+    // not directly to caller-provided input.
+    // ----------------------------------
 
-    const result =
-      await mailerSend.email.send(
-        emailParams
+    const {
+      data: sendData,
+      error: sendError,
+    } = await resend.emails.send({
+      from:
+        `Tyler | NOCO Growth <${fromEmail}>`,
+      to: [savedRecipient],
+      subject,
+      text: message,
+      html: htmlMessage,
+    });
+
+    if (sendError) {
+      console.error(
+        "RESEND SEND ERROR:",
+        sendError
       );
 
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            sendError.message ||
+            "Resend rejected the email.",
+        },
+        { status: 502 }
+      );
+    }
+
+    if (!sendData?.id) {
+      console.error(
+        "RESEND RETURNED NO EMAIL ID:",
+        sendData
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Resend did not confirm the email was accepted.",
+        },
+        { status: 502 }
+      );
+    }
+
     console.log(
-      "MAILERSEND RESULT:",
-      result
+      "RESEND ACCEPTED EMAIL:",
+      sendData.id
     );
 
     // ----------------------------------
@@ -313,9 +328,8 @@ export async function POST(request: Request) {
     // We intentionally DO NOT update
     // contact_email here.
     //
-    // Sending outreach should record the
-    // send, not silently change who the
-    // prospect's contact is.
+    // The CRM is updated only after Resend
+    // confirms that it accepted the email.
     // ----------------------------------
 
     const {
@@ -357,12 +371,17 @@ export async function POST(request: Request) {
 
     if (updateError) {
       console.error(
-        "EMAIL SENT BUT CRM UPDATE FAILED:",
-        updateError
+        "EMAIL ACCEPTED BY RESEND BUT CRM UPDATE FAILED:",
+        {
+          resendEmailId:
+            sendData.id,
+          error:
+            updateError,
+        }
       );
 
       throw new Error(
-        `Email sent, but database update failed: ${updateError.message}`
+        `Email was accepted by Resend (ID: ${sendData.id}), but the database update failed: ${updateError.message}`
       );
     }
 
@@ -373,14 +392,16 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
 
+      provider: "resend",
+
+      emailId:
+        sendData.id,
+
       sentTo:
         savedRecipient,
 
       prospect:
         updated,
-
-      result:
-        result ?? null,
     });
   } catch (error: unknown) {
     console.error(
@@ -402,9 +423,6 @@ export async function POST(request: Request) {
         >;
 
       message =
-        anyError?.body?.message ||
-        anyError?.response?.body
-          ?.message ||
         anyError?.message ||
         JSON.stringify(error);
     }

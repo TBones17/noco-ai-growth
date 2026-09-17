@@ -1,10 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  MailerSend,
-  EmailParams,
-  Sender,
-  Recipient,
-} from "mailersend";
+import { Resend } from "resend";
 import { createClient } from "@supabase/supabase-js";
 
 export async function POST(request: Request) {
@@ -31,7 +26,7 @@ export async function POST(request: Request) {
     // ==================================================
 
     const apiKey =
-      process.env.MAILERSEND_API_KEY;
+      process.env.RESEND_API_KEY;
 
     const fromEmail =
       process.env.OUTREACH_FROM_EMAIL;
@@ -44,7 +39,7 @@ export async function POST(request: Request) {
 
     if (!apiKey) {
       throw new Error(
-        "MAILERSEND_API_KEY is missing."
+        "RESEND_API_KEY is missing."
       );
     }
 
@@ -95,6 +90,7 @@ export async function POST(request: Request) {
 
         outreach_subject,
         outreach_status,
+        outreach_sent_at,
 
         follow_up_count,
         follow_up_email,
@@ -161,9 +157,12 @@ export async function POST(request: Request) {
       );
     }
 
+    // Either field is sufficient evidence
+    // that initial outreach occurred.
     if (
       business.outreach_status !==
-      "sent"
+        "sent" &&
+      !business.outreach_sent_at
     ) {
       return NextResponse.json(
         {
@@ -205,28 +204,11 @@ export async function POST(request: Request) {
       )}`;
 
     // ==================================================
-    // MAILERSEND
+    // RESEND
     // ==================================================
 
-    const mailerSend =
-      new MailerSend({
-        apiKey,
-      });
-
-    // Prospect-facing sender identity.
-    // Keep the existing verified sending address,
-    // but show Tyler as the human sender.
-    const sentFrom =
-      new Sender(
-        fromEmail,
-        "Tyler | NOCO Growth"
-      );
-
-    const recipients = [
-      new Recipient(
-        business.contact_email
-      ),
-    ];
+    const resend =
+      new Resend(apiKey);
 
     // ==================================================
     // BUILD HTML
@@ -252,36 +234,71 @@ export async function POST(request: Request) {
         )
         .join("");
 
-    const emailParams =
-      new EmailParams()
-        .setFrom(
-          sentFrom
-        )
-        .setTo(
-          recipients
-        )
-        .setSubject(
-          subject
-        )
-        .setText(
-          business.follow_up_email
-        )
-        .setHtml(
-          htmlMessage
-        );
-
     console.log(
-      `SENDING FOLLOW-UP: ${business.name} -> ${business.contact_email}`
+      `SENDING FOLLOW-UP VIA RESEND: ${business.name} -> ${business.contact_email}`
     );
 
     // ==================================================
     // SEND
     // ==================================================
 
-    const result =
-      await mailerSend.email.send(
-        emailParams
+    const {
+      data: sendData,
+      error: sendError,
+    } = await resend.emails.send({
+      from:
+        `Tyler | NOCO Growth <${fromEmail}>`,
+      to: [
+        business.contact_email,
+      ],
+      subject,
+      text:
+        business.follow_up_email,
+      html:
+        htmlMessage,
+    });
+
+    if (sendError) {
+      console.error(
+        "RESEND FOLLOW-UP ERROR:",
+        sendError
       );
+
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            sendError.message ||
+            "Resend rejected the follow-up.",
+        },
+        {
+          status: 502,
+        }
+      );
+    }
+
+    if (!sendData?.id) {
+      console.error(
+        "RESEND RETURNED NO FOLLOW-UP EMAIL ID:",
+        sendData
+      );
+
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Resend did not confirm the follow-up was accepted.",
+        },
+        {
+          status: 502,
+        }
+      );
+    }
+
+    console.log(
+      "RESEND ACCEPTED FOLLOW-UP:",
+      sendData.id
+    );
 
     // ==================================================
     // UPDATE FOLLOW-UP COUNTER
@@ -330,6 +347,10 @@ export async function POST(request: Request) {
     // ==================================================
     // UPDATE CRM
     // ==================================================
+    //
+    // Only update the CRM after Resend confirms
+    // that it accepted the follow-up.
+    // ==================================================
 
     const {
       data: updated,
@@ -374,12 +395,17 @@ export async function POST(request: Request) {
 
     if (updateError) {
       console.error(
-        "FOLLOW-UP SENT BUT CRM UPDATE FAILED:",
-        updateError
+        "FOLLOW-UP ACCEPTED BY RESEND BUT CRM UPDATE FAILED:",
+        {
+          resendEmailId:
+            sendData.id,
+          error:
+            updateError,
+        }
       );
 
       throw new Error(
-        `Follow-up sent, but database update failed: ${updateError.message}`
+        `Follow-up was accepted by Resend (ID: ${sendData.id}), but the database update failed: ${updateError.message}`
       );
     }
 
@@ -389,6 +415,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       success: true,
+
+      provider:
+        "resend",
+
+      emailId:
+        sendData.id,
 
       sentTo:
         business.contact_email,
@@ -400,9 +432,6 @@ export async function POST(request: Request) {
 
       prospect:
         updated,
-
-      result:
-        result ?? null,
     });
   } catch (
     error: unknown
@@ -427,9 +456,6 @@ export async function POST(request: Request) {
         >;
 
       message =
-        anyError?.body?.message ||
-        anyError?.response?.body
-          ?.message ||
         anyError?.message ||
         JSON.stringify(
           error
