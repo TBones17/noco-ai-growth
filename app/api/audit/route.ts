@@ -2,10 +2,6 @@ import OpenAI from "openai";
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
-
 function calculatePriorityScore(opportunity: {
   evidence_score: number;
   impact_score: number;
@@ -20,12 +16,8 @@ function calculatePriorityScore(opportunity: {
 
 export async function POST(request: Request) {
   console.log(">>> /api/audit POST HIT <<<");
-  
-  try {
-    // --------------------------------------------------
-    // 1. READ REQUEST
-    // --------------------------------------------------
 
+  try {
     const body = await request.json();
 
     const {
@@ -47,11 +39,22 @@ export async function POST(request: Request) {
       );
     }
 
-    console.log("STARTING AUDIT:", businessName);
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "OPENAI_API_KEY is not configured.",
+        },
+        {
+          status: 500,
+        }
+      );
+    }
 
-    // --------------------------------------------------
-    // 2. OPENAI RESEARCH PROMPT
-    // --------------------------------------------------
+    const openai = new OpenAI({ apiKey });
+
+    console.log("STARTING AUDIT:", businessName);
 
     const prompt = `
 You are the research and business-analysis engine for NOCO AI Growth.
@@ -175,120 +178,43 @@ Choose ONE opportunity that should be investigated or implemented first.
 Return only data matching the required JSON schema.
 `;
 
-    // --------------------------------------------------
-    // 3. RUN OPENAI
-    // --------------------------------------------------
-
     console.log("RUNNING OPENAI...");
 
     const response = await openai.responses.create({
       model: "gpt-5.6",
-
-      tools: [
-        {
-          type: "web_search",
-        },
-      ],
-
+      tools: [{ type: "web_search" }],
       input: prompt,
-
       text: {
         format: {
           type: "json_schema",
-
           name: "business_growth_audit",
-
           strict: true,
-
           schema: {
             type: "object",
-
             properties: {
-              business_name: {
-                type: "string",
-              },
-
-              location: {
-                type: "string",
-              },
-
-              industry: {
-                type: "string",
-              },
-
-              research_confidence: {
-                type: "number",
-              },
-
-              executive_summary: {
-                type: "string",
-              },
-
-              verified_facts: {
-                type: "array",
-                items: {
-                  type: "string",
-                },
-              },
-
-              strengths: {
-                type: "array",
-                items: {
-                  type: "string",
-                },
-              },
-
+              business_name: { type: "string" },
+              location: { type: "string" },
+              industry: { type: "string" },
+              research_confidence: { type: "number" },
+              executive_summary: { type: "string" },
+              verified_facts: { type: "array", items: { type: "string" } },
+              strengths: { type: "array", items: { type: "string" } },
               opportunities: {
                 type: "array",
-
                 items: {
                   type: "object",
-
                   properties: {
-                    title: {
-                      type: "string",
-                    },
-
-                    observation: {
-                      type: "string",
-                    },
-
-                    evidence: {
-                      type: "string",
-                    },
-
-                    evidence_level: {
-                      type: "string",
-                    },
-
-                    recommendation: {
-                      type: "string",
-                    },
-
-                    ai_required: {
-                      type: "string",
-                    },
-
-                    evidence_score: {
-                      type: "number",
-                    },
-
-                    impact_score: {
-                      type: "number",
-                    },
-
-                    ease_score: {
-                      type: "number",
-                    },
-
-                    information_needed: {
-                      type: "array",
-                      items: {
-                        type: "string",
-                      },
-                    },
+                    title: { type: "string" },
+                    observation: { type: "string" },
+                    evidence: { type: "string" },
+                    evidence_level: { type: "string" },
+                    recommendation: { type: "string" },
+                    ai_required: { type: "string" },
+                    evidence_score: { type: "number" },
+                    impact_score: { type: "number" },
+                    ease_score: { type: "number" },
+                    information_needed: { type: "array", items: { type: "string" } },
                   },
-
                   required: [
                     "title",
                     "observation",
@@ -301,76 +227,25 @@ Return only data matching the required JSON schema.
                     "ease_score",
                     "information_needed",
                   ],
-
                   additionalProperties: false,
                 },
               },
-
               recommended_first_implementation: {
                 type: "object",
-
                 properties: {
-                  title: {
-                    type: "string",
-                  },
-
-                  reason: {
-                    type: "string",
-                  },
-
-                  first_steps: {
-                    type: "array",
-                    items: {
-                      type: "string",
-                    },
-                  },
+                  title: { type: "string" },
+                  reason: { type: "string" },
+                  first_steps: { type: "array", items: { type: "string" } },
                 },
-
-                required: [
-                  "title",
-                  "reason",
-                  "first_steps",
-                ],
-
+                required: ["title", "reason", "first_steps"],
                 additionalProperties: false,
               },
-
-              plan_30_days: {
-                type: "array",
-                items: {
-                  type: "string",
-                },
-              },
-
-              plan_60_days: {
-                type: "array",
-                items: {
-                  type: "string",
-                },
-              },
-
-              plan_90_days: {
-                type: "array",
-                items: {
-                  type: "string",
-                },
-              },
-
-              owner_questions: {
-                type: "array",
-                items: {
-                  type: "string",
-                },
-              },
-
-              sources: {
-                type: "array",
-                items: {
-                  type: "string",
-                },
-              },
+              plan_30_days: { type: "array", items: { type: "string" } },
+              plan_60_days: { type: "array", items: { type: "string" } },
+              plan_90_days: { type: "array", items: { type: "string" } },
+              owner_questions: { type: "array", items: { type: "string" } },
+              sources: { type: "array", items: { type: "string" } },
             },
-
             required: [
               "business_name",
               "location",
@@ -387,70 +262,44 @@ Return only data matching the required JSON schema.
               "owner_questions",
               "sources",
             ],
-
             additionalProperties: false,
           },
         },
       },
     });
 
-    // --------------------------------------------------
-    // 4. PARSE AI RESULT
-    // --------------------------------------------------
-
     if (!response.output_text) {
-      throw new Error(
-        "OpenAI returned an empty audit response."
-      );
+      throw new Error("OpenAI returned an empty audit response.");
     }
 
     const audit = JSON.parse(response.output_text);
 
     console.log("OPENAI AUDIT COMPLETE");
 
-    // --------------------------------------------------
-    // 5. SUPABASE
-    // --------------------------------------------------
-
     let databaseSaved = false;
     let businessId: string | null = null;
     let auditId: string | null = null;
 
     try {
-      const supabaseUrl =
-        process.env.NEXT_PUBLIC_SUPABASE_URL;
-
-      const serviceRoleKey =
-        process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
       if (!supabaseUrl) {
-        throw new Error(
-          "NEXT_PUBLIC_SUPABASE_URL is missing from .env.local"
-        );
+        throw new Error("NEXT_PUBLIC_SUPABASE_URL is missing");
       }
 
       if (!serviceRoleKey) {
-        throw new Error(
-          "SUPABASE_SERVICE_ROLE_KEY is missing from .env.local"
-        );
+        throw new Error("SUPABASE_SERVICE_ROLE_KEY is missing");
       }
 
-      const supabase = createClient(
-        supabaseUrl,
-        serviceRoleKey,
-        {
-          auth: {
-            persistSession: false,
-            autoRefreshToken: false,
-          },
-        }
-      );
+      const supabase = createClient(supabaseUrl, serviceRoleKey, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+      });
 
       console.log("SUPABASE CONNECTED");
-
-      // ------------------------------------------------
-      // FIND EXISTING BUSINESS
-      // ------------------------------------------------
 
       const {
         data: existingBusiness,
@@ -462,16 +311,10 @@ Return only data matching the required JSON schema.
         .maybeSingle();
 
       if (lookupError) {
-        throw new Error(
-          `Business lookup failed: ${lookupError.message}`
-        );
+        throw new Error(`Business lookup failed: ${lookupError.message}`);
       }
 
       businessId = existingBusiness?.id ?? null;
-
-      // ------------------------------------------------
-      // CREATE BUSINESS IF NEEDED
-      // ------------------------------------------------
 
       if (!businessId) {
         const {
@@ -491,27 +334,14 @@ Return only data matching the required JSON schema.
           .single();
 
         if (businessError) {
-          throw new Error(
-            `Business insert failed: ${businessError.message}`
-          );
+          throw new Error(`Business insert failed: ${businessError.message}`);
         }
 
         businessId = newBusiness.id;
-
-        console.log(
-          "BUSINESS CREATED:",
-          businessId
-        );
+        console.log("BUSINESS CREATED:", businessId);
       } else {
-        console.log(
-          "EXISTING BUSINESS FOUND:",
-          businessId
-        );
+        console.log("EXISTING BUSINESS FOUND:", businessId);
       }
-
-      // ------------------------------------------------
-      // SAVE AUDIT
-      // ------------------------------------------------
 
       const {
         data: savedAudit,
@@ -520,135 +350,75 @@ Return only data matching the required JSON schema.
         .from("audits")
         .insert({
           business_id: businessId,
-          research_confidence:
-            audit.research_confidence,
-          executive_summary:
-            audit.executive_summary,
-          recommended_solution:
-            audit.recommended_first_implementation.title,
+          research_confidence: audit.research_confidence,
+          executive_summary: audit.executive_summary,
+          recommended_solution: audit.recommended_first_implementation.title,
           raw_audit: audit,
         })
         .select("id")
         .single();
 
       if (auditError) {
-        throw new Error(
-          `Audit insert failed: ${auditError.message}`
-        );
+        throw new Error(`Audit insert failed: ${auditError.message}`);
       }
 
       auditId = savedAudit.id;
-
       console.log("AUDIT SAVED:", auditId);
 
-      // ------------------------------------------------
-      // SAVE OPPORTUNITIES
-      // ------------------------------------------------
-
-      const opportunityRows =
-        audit.opportunities.map(
-          (opportunity: {
-            title: string;
-            observation: string;
-            evidence: string;
-            evidence_level: string;
-            recommendation: string;
-            ai_required: string;
-            evidence_score: number;
-            impact_score: number;
-            ease_score: number;
-          }) => ({
-            audit_id: auditId,
-
-            title:
-              opportunity.title,
-
-            observation:
-              opportunity.observation,
-
-            evidence:
-              opportunity.evidence,
-
-            evidence_level:
-              opportunity.evidence_level,
-
-            recommendation:
-              opportunity.recommendation,
-
-            ai_required:
-              opportunity.ai_required,
-
-            evidence_score:
-              opportunity.evidence_score,
-
-            impact_score:
-              opportunity.impact_score,
-
-            ease_score:
-              opportunity.ease_score,
-
-            priority_score:
-              calculatePriorityScore(
-                opportunity
-              ),
-          })
-        );
+      const opportunityRows = audit.opportunities.map(
+        (opportunity: {
+          title: string;
+          observation: string;
+          evidence: string;
+          evidence_level: string;
+          recommendation: string;
+          ai_required: string;
+          evidence_score: number;
+          impact_score: number;
+          ease_score: number;
+        }) => ({
+          audit_id: auditId,
+          title: opportunity.title,
+          observation: opportunity.observation,
+          evidence: opportunity.evidence,
+          evidence_level: opportunity.evidence_level,
+          recommendation: opportunity.recommendation,
+          ai_required: opportunity.ai_required,
+          evidence_score: opportunity.evidence_score,
+          impact_score: opportunity.impact_score,
+          ease_score: opportunity.ease_score,
+          priority_score: calculatePriorityScore(opportunity),
+        })
+      );
 
       if (opportunityRows.length > 0) {
-        const {
-          error: opportunityError,
-        } = await supabase
+        const { error: opportunityError } = await supabase
           .from("opportunities")
           .insert(opportunityRows);
 
         if (opportunityError) {
-          throw new Error(
-            `Opportunity insert failed: ${opportunityError.message}`
-          );
+          throw new Error(`Opportunity insert failed: ${opportunityError.message}`);
         }
       }
 
       databaseSaved = true;
-
-      console.log(
-        "DATABASE SAVE COMPLETE"
-      );
-
+      console.log("DATABASE SAVE COMPLETE");
     } catch (databaseError) {
-      // Database failure does NOT destroy the audit.
-      console.error(
-        "SUPABASE ERROR:",
-        databaseError
-      );
+      console.error("SUPABASE ERROR:", databaseError);
     }
-
-    // --------------------------------------------------
-    // 6. ALWAYS RETURN THE AUDIT
-    // --------------------------------------------------
 
     return NextResponse.json({
       success: true,
-
       audit,
-
       databaseSaved,
-
       businessId,
-
       auditId,
     });
-
   } catch (error) {
-    // --------------------------------------------------
-    // 7. RETURN JSON EVEN WHEN SOMETHING FAILS
-    // --------------------------------------------------
-
     console.error("AUDIT ERROR:", error);
 
     const message =
-      error instanceof Error
-        ? error.message
-        : "Unknown server error";
+      error instanceof Error ? error.message : "Unknown server error";
 
     return NextResponse.json(
       {
