@@ -1,1 +1,378 @@
-PLACEHOLDER
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOCO AI Growth | Turn More Leads Into Booked Jobs</title>
+  <meta name="description" content="AI-powered lead capture, instant follow-up, and appointment qualification for Colorado service businesses.">
+  <meta name="theme-color" content="#07111e">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307111e'/%3E%3Cpath d='M14 44 27 18l8 16 6-10 9 20' fill='none' stroke='%2357e6cf' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #07111e;
+      --ink-soft: #0c1b2c;
+      --panel: #102238;
+      --line: rgba(191, 219, 254, .15);
+      --text: #f4f8fc;
+      --muted: #a7b8ca;
+      --accent: #57e6cf;
+      --accent-2: #9bf65c;
+      --paper: #f6f8fb;
+      --paper-ink: #102033;
+      --radius: 22px;
+      --shadow: 0 24px 70px rgba(0, 0, 0, .26);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--text);
+      background: var(--ink);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 16px;
+      line-height: 1.55;
+      overflow-x: hidden;
+    }
+    a { color: inherit; }
+    button, input, select, textarea { font: inherit; }
+    .shell { width: min(1160px, calc(100% - 40px)); margin: 0 auto; }
+    .skip-link { position: fixed; left: 16px; top: -60px; z-index: 100; padding: 12px 16px; background: var(--accent); color: var(--ink); border-radius: 8px; }
+    .skip-link:focus { top: 12px; }
+    header { position: absolute; inset: 0 0 auto; z-index: 20; }
+    nav { height: 86px; display: flex; align-items: center; justify-content: space-between; gap: 28px; }
+    .brand { display: inline-flex; align-items: center; gap: 12px; text-decoration: none; font-weight: 800; letter-spacing: -.02em; }
+    .brand-mark { width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgba(87,230,207,.48); border-radius: 11px; background: rgba(87,230,207,.08); }
+    .brand-mark svg { width: 25px; height: 25px; }
+    .brand span span { color: var(--accent); }
+    .nav-links { display: flex; align-items: center; gap: 28px; }
+    .nav-links > a:not(.btn) { color: #c8d6e4; text-decoration: none; font-size: .94rem; }
+    .nav-links > a:not(.btn):hover { color: white; }
+    .menu-btn { display: none; border: 0; padding: 8px; color: white; background: transparent; cursor: pointer; }
+    .menu-btn svg { width: 26px; height: 26px; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 20px; border: 1px solid transparent; border-radius: 999px; color: var(--ink); background: var(--accent); text-decoration: none; font-weight: 800; letter-spacing: -.01em; cursor: pointer; transition: transform .2s ease, background .2s ease, border-color .2s ease; }
+    .btn:hover { transform: translateY(-2px); background: #75efdc; }
+    .btn.secondary { color: var(--text); background: transparent; border-color: rgba(255,255,255,.24); }
+    .btn.secondary:hover { border-color: var(--accent); background: rgba(87,230,207,.08); }
+    .btn svg { width: 18px; height: 18px; }
+    .hero { min-height: 760px; padding: 170px 0 92px; position: relative; display: grid; align-items: center; overflow: hidden; }
+    .hero::before { content: ""; position: absolute; width: 680px; height: 680px; right: -240px; top: -220px; border-radius: 50%; background: radial-gradient(circle, rgba(87,230,207,.19), transparent 66%); }
+    .hero::after { content: ""; position: absolute; inset: auto 0 0; height: 200px; background: linear-gradient(170deg, transparent 49.7%, var(--paper) 50%); pointer-events: none; }
+    .hero-grid { display: grid; grid-template-columns: 1.12fr .88fr; gap: 72px; align-items: center; position: relative; z-index: 2; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 9px; margin: 0 0 22px; color: var(--accent); font-size: .8rem; font-weight: 900; text-transform: uppercase; letter-spacing: .16em; }
+    .eyebrow::before { content: ""; width: 24px; height: 2px; background: currentColor; }
+    h1, h2, h3 { margin: 0; line-height: 1.05; letter-spacing: -.045em; }
+    h1 { max-width: 760px; font-size: clamp(3.15rem, 7vw, 6.15rem); }
+    h1 .outline { color: transparent; -webkit-text-stroke: 1px rgba(244,248,252,.62); }
+    .hero-copy > p { max-width: 640px; margin: 26px 0 32px; color: #b8c7d6; font-size: clamp(1.04rem, 2vw, 1.25rem); }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+    .microcopy { margin-top: 17px; color: #8197aa; font-size: .84rem; }
+    .signal-card { border: 1px solid var(--line); border-radius: 30px; padding: 26px; background: linear-gradient(180deg, rgba(16,34,56,.92), rgba(7,17,30,.9)); box-shadow: var(--shadow); backdrop-filter: blur(10px); }
+    .signal-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 26px; color: var(--muted); font-size: .8rem; text-transform: uppercase; letter-spacing: .12em; }
+    .live { display: inline-flex; align-items: center; gap: 8px; color: var(--accent-2); font-weight: 900; }
+    .live::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 rgba(155,246,92,.7); animation: ping 1.8s infinite; }
+    @keyframes ping { 75%, 100% { box-shadow: 0 0 0 10px transparent; } }
+    .flow-row { display: grid; grid-template-columns: 46px 1fr auto; gap: 14px; align-items: center; padding: 15px 0; border-top: 1px solid var(--line); }
+    .flow-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 15px; color: var(--accent); background: rgba(87,230,207,.09); font-weight: 900; }
+    .flow-row small { display: block; color: #8ea0b2; font-size: .8rem; }
+    .flow-state { padding: 5px 9px; border-radius: 99px; color: var(--accent-2); background: rgba(155,246,92,.1); font-size: .7rem; font-weight: 900; text-transform: uppercase; }
+    .response-strip { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; padding: 16px 18px; border-radius: 18px; background: rgba(255,255,255,.035); }
+    .response-strip span { color: var(--muted); font-size: .78rem; }
+    .pulse-lines { display: flex; align-items: end; gap: 5px; height: 34px; }
+    .pulse-lines i { display: block; width: 5px; border-radius: 99px; background: var(--accent); animation: pulse 1.2s infinite ease-in-out; }
+    .pulse-lines i:nth-child(1) { height: 10px; animation-delay: -.2s; }
+    .pulse-lines i:nth-child(2) { height: 24px; animation-delay: -.4s; }
+    .pulse-lines i:nth-child(3) { height: 16px; animation-delay: -.1s; }
+    .pulse-lines i:nth-child(4) { height: 30px; animation-delay: -.6s; }
+    .pulse-lines i:nth-child(5) { height: 18px; animation-delay: -.3s; }
+    @keyframes pulse { 50% { opacity: 1; transform: scaleY(.76); } }
+    section { padding: 104px 0; }
+    .light { color: var(--paper-ink); background: var(--paper); }
+    .dark-section { background: var(--ink-soft); }
+    .section-head { display: grid; grid-template-columns: .8fr 1.2fr; gap: 60px; align-items: end; margin-bottom: 52px; }
+    .section-head p:last-child { margin: 0; color: #64788a; font-size: 1.08rem; }
+    .dark-section .section-head p:last-child { color: #9eb0c2; }
+    h2 { max-width: 760px; font-size: clamp(2.4rem, 5vw, 4.6rem); }
+    .problem-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+    .problem { min-height: 280px; padding: 28px; border: 1px solid #dce3e9; border-radius: var(--radius); background: white; transition: transform .25s ease, box-shadow .25s ease; }
+    .problem:hover { transform: translateY(-6px); box-shadow: 0 24px 50px rgba(16,32,51,.09); }
+    .problem-no { margin-bottom: 70px; color: #8a9aaa; font-size: .78rem; font-weight: 900; letter-spacing: .13em; }
+    .problem h3 { margin-bottom: 14px; font-size: 1.45rem; }
+    .problem p { margin: 0; color: #5d6d7c; }
+    .steps { display: grid; grid-template-columns: repeat(4, 1fr); counter-reset: steps; }
+    .step { counter-increment: steps; padding: 32px 28px 12px 0; border-right: 1px solid var(--line); }
+    .step:not(:first-child) { padding-left: 28px; }
+    .step:last-child { border-right: 0; }
+    .step::before { content: "0" counter(steps); display: block; margin-bottom: 60px; color: var(--accent); font-size: .8rem; font-weight: 900; letter-spacing: .14em; }
+    .step h3 { margin-bottom: 14px; font-size: 1.35rem; }
+    .step p { margin: 0; color: #91a5b8; font-size: .94rem; }
+    .industries { overflow: hidden; padding: 34px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: #091522; }
+    .industry-line { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; }
+    .industry-line span { padding: 10px 16px; border: 1px solid var(--line); border-radius: 999px; color: #b6c6d5; font-weight: 700; }
+    .industry-line span::before { content: "+"; margin-right: 8px; color: var(--accent); }
+    .offers { background: var(--paper); color: var(--paper-ink); }
+    .offers-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 22px; align-items: stretch; }
+    .offer { position: relative; display: flex; flex-direction: column; padding: 36px 32px; border: 1px solid #dce3e9; border-radius: var(--radius); background: white; transition: transform .25s ease, box-shadow .25s ease; }
+    .offer:hover { transform: translateY(-6px); box-shadow: 0 24px 50px rgba(16,32,51,.09); }
+    .offer.featured { border: 2px solid var(--accent); background: linear-gradient(180deg, #ffffff, #f0fdfa); box-shadow: 0 20px 40px rgba(87,230,207,.12); }
+    .offer-badge { position: absolute; top: -12px; left: 32px; padding: 4px 12px; border-radius: 999px; background: var(--accent); color: var(--ink); font-size: .72rem; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+    .offer h3 { margin: 0 0 8px; font-size: 1.5rem; }
+    .offer .price { margin: 0 0 18px; color: var(--accent); font-size: 1.1rem; font-weight: 800; }
+    .offer ul { margin: 0 0 28px; padding: 0; list-style: none; flex-grow: 1; }
+    .offer li { position: relative; padding: 8px 0 8px 22px; color: #5d6d7c; }
+    .offer li::before { content: "\2713"; position: absolute; left: 0; color: var(--accent); font-weight: 900; }
+    .offer .btn { margin-top: auto; align-self: flex-start; }
+    .contact { position: relative; padding: 112px 0; color: var(--paper-ink); background: var(--paper); }
+    .contact-grid { display: grid; grid-template-columns: .88fr 1.12fr; gap: 80px; align-items: start; }
+    .contact h2 { font-size: clamp(2.7rem, 5vw, 5rem); }
+    .contact-copy > p { max-width: 510px; margin: 24px 0 28px; color: #5f6f7e; font-size: 1.07rem; }
+    .audit-list { display: flex; flex-direction: column; gap: 10px; }
+    .audit-list span { display: flex; align-items: center; gap: 10px; color: #3d4f5f; font-weight: 600; }
+    .audit-list span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+    .form-card { padding: 36px; border-radius: 28px; background: white; box-shadow: 0 20px 60px rgba(16,32,51,.08); }
+    .form-card h3 { margin-bottom: 24px; font-size: 1.4rem; }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .field-grid .full { grid-column: 1 / -1; }
+    label { display: flex; flex-direction: column; gap: 6px; font-size: .88rem; font-weight: 600; color: #3d4f5f; }
+    input, select, textarea { padding: 12px 14px; border: 1px solid #dce3e9; border-radius: 12px; background: #f8fafc; color: var(--paper-ink); }
+    input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    textarea { min-height: 90px; resize: vertical; }
+    .form-note { margin: 14px 0 0; color: #7b8997; font-size: .8rem; }
+    .form-status { display: none; margin-top: 12px; color: #0d6e4f; font-weight: 600; }
+    footer { padding: 36px 0; background: var(--ink); color: #8ea0b2; font-size: .9rem; }
+    .footer-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+    .reveal { opacity: 0; transform: translateY(20px); transition: opacity .6s ease, transform .6s ease; }
+    .reveal.visible { opacity: 1; transform: none; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } .reveal { opacity: 1; transform: none; } }
+    @media (max-width: 900px) {
+      .hero { padding-top: 140px; }
+      .hero-grid, .contact-grid { grid-template-columns: 1fr; }
+      .hero-grid { gap: 52px; }
+      .signal-card { max-width: 650px; }
+      .section-head { grid-template-columns: 1fr; gap: 22px; }
+      .problem-grid { grid-template-columns: 1fr; }
+      .problem { min-height: 0; }
+      .problem-no { margin-bottom: 28px; }
+      .steps { grid-template-columns: 1fr 1fr; }
+      .step:nth-child(2) { border-right: 0; }
+      .step:nth-child(3), .step:nth-child(4) { border-top: 1px solid var(--line); }
+      .offers-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .shell { width: min(100% - 28px, 1160px); }
+      .menu-btn { display: block; }
+      .nav-links { display: none; position: absolute; top: 76px; left: 14px; right: 14px; padding: 18px; flex-direction: column; align-items: stretch; border: 1px solid var(--line); border-radius: 18px; background: #0d1d2e; box-shadow: var(--shadow); }
+      .nav-links.open { display: flex; }
+      .nav-links .btn { width: 100%; }
+      .hero { min-height: auto; padding: 132px 0 150px; }
+      h1 { font-size: clamp(2.8rem, 15vw, 4.6rem); }
+      .flow-row { grid-template-columns: 38px 1fr; }
+      .flow-state { grid-column: 2; justify-self: start; }
+      section { padding: 78px 0; }
+      .steps { grid-template-columns: 1fr; }
+      .step, .step:not(:first-child) { padding: 28px 0; border-right: 0; border-top: 1px solid var(--line); }
+      .step::before { margin-bottom: 24px; }
+      .field-grid { grid-template-columns: 1fr; }
+      .form-card { padding: 24px; }
+      .footer-row { flex-direction: column; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header>
+    <nav class="shell">
+      <a class="brand" href="#top">
+        <span class="brand-mark">
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M6 22 14 8l5 10 4-7 7 11" stroke="#57e6cf" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>NOCO <span>AI</span> GROWTH</span>
+      </a>
+      <button class="menu-btn" aria-label="Open menu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <div class="nav-links">
+        <a href="#problems">What we fix</a>
+        <a href="#process">How it works</a>
+        <a href="#offers">Offers</a>
+        <a class="btn" href="#offers">Free 30-min evaluation</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Built for Colorado service businesses</p>
+          <h1>Turn more leads into booked jobs.</h1>
+          <p>NOCO AI Growth helps local service teams respond faster, qualify inquiries automatically, and keep good leads from going cold.</p>
+          <div class="hero-actions">
+            <a class="btn" href="#offers">Get your free 30-minute evaluation</a>
+            <a class="btn secondary" href="#process">See how it works</a>
+          </div>
+          <p class="microcopy">Start with a free, practical look at your lead flow. No pitch deck. No obligation.</p>
+        </div>
+        <div class="signal-card">
+          <div class="signal-head"><span>Lead response flow</span><span class="live">Active</span></div>
+          <div class="flow-row"><div class="flow-icon">01</div><div><strong>New inquiry received</strong><small>Website, missed call, or ad lead</small></div><span class="flow-state">Captured</span></div>
+          <div class="flow-row"><div class="flow-icon">02</div><div><strong>Instant response sent</strong><small>Helpful, on-brand, and specific</small></div><span class="flow-state">Replied</span></div>
+          <div class="flow-row"><div class="flow-icon">03</div><div><strong>Need and urgency qualified</strong><small>Service, location, timing, budget</small></div><span class="flow-state">Qualified</span></div>
+          <div class="flow-row"><div class="flow-icon">04</div><div><strong>Ready for your team</strong><small>Clear context before the conversation</small></div><span class="flow-state">Routed</span></div>
+          <div class="response-strip"><div><span>First-response target</span><br><strong>Under 60 sec</strong></div><div class="pulse-lines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="light" id="problems">
+      <div class="shell">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">Where revenue leaks</p><h2>Good leads should not have to wait.</h2></div>
+          <p>Most local businesses do not need more software. They need a tighter path from first inquiry to real conversation—without adding another full-time task for the team.</p>
+        </div>
+        <div class="problem-grid">
+          <article class="problem reveal"><div class="problem-no">01 / MISSED CALLS</div><h3>Every unanswered call is a decision point.</h3><p>We create a fast follow-up path so prospects know they were heard and your team gets the details it needs.</p></article>
+          <article class="problem reveal"><div class="problem-no">02 / SLOW FORMS</div><h3>A form submission is not a conversation.</h3><p>We turn passive contact forms into responsive lead flows that acknowledge, qualify, and route inquiries.</p></article>
+          <article class="problem reveal"><div class="problem-no">03 / MANUAL FOLLOW-UP</div><h3>Your team should focus on the right leads.</h3><p>Routine questions and initial qualification can happen automatically, while real decisions stay with your staff.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="dark-section" id="process">
+      <div class="shell">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">A practical rollout</p><h2>Built around how you already work.</h2></div>
+          <p>We start with the customer journey you have today, then improve the weak points without forcing a complete rebuild of your operation.</p>
+        </div>
+        <div class="steps">
+          <article class="step reveal"><h3>Find the gaps</h3><p>We review your website, forms, call handling, booking process, and follow-up timing.</p></article>
+          <article class="step reveal"><h3>Build the response</h3><p>We design the messages, qualification questions, and routing rules around your services.</p></article>
+          <article class="step reveal"><h3>Connect the flow</h3><p>The system works alongside your existing site, phone, calendar, and team process.</p></article>
+          <article class="step reveal"><h3>Improve what matters</h3><p>We track response and conversion bottlenecks, then refine the workflow using real activity.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <div class="industries" aria-label="Industries served">
+      <div class="shell industry-line"><span>HVAC</span><span>Plumbing</span><span>Roofing</span><span>Remodeling</span><span>Medspas</span><span>Professional services</span></div>
+    </div>
+
+    <section class="offers" id="offers">
+      <div class="shell">
+        <div class="section-head reveal">
+          <div><p class="eyebrow">Simple, practical options</p><h2>Start with a free evaluation.</h2></div>
+          <p>Every engagement begins with a clear look at where leads are slipping. From there, we only build what actually helps your team book more jobs.</p>
+        </div>
+        <div class="offers-grid">
+          <article class="offer featured reveal">
+            <div class="offer-badge">Best starting point</div>
+            <h3>Free 30-Minute Evaluation</h3>
+            <p class="price">No cost · No obligation</p>
+            <ul>
+              <li>Review of your current lead path (calls, forms, follow-up)</li>
+              <li>Identification of the biggest response and booking leaks</li>
+              <li>Specific, practical recommendations you can use immediately</li>
+              <li>Clear picture of what a tighter system would look like</li>
+            </ul>
+            <a class="btn" href="#audit">Request your evaluation</a>
+          </article>
+          <article class="offer reveal">
+            <h3>Launch Setup</h3>
+            <p class="price">Fixed project</p>
+            <ul>
+              <li>Custom response messages and qualification flow</li>
+              <li>Routing rules matched to your services and team</li>
+              <li>Connection to your existing site, phone, and calendar</li>
+              <li>Go-live support and handoff documentation</li>
+            </ul>
+            <a class="btn secondary" href="#audit">Talk about setup</a>
+          </article>
+          <article class="offer reveal">
+            <h3>Ongoing Growth</h3>
+            <p class="price">Monthly</p>
+            <ul>
+              <li>Continuous monitoring of response and conversion</li>
+              <li>Refinements based on real lead activity</li>
+              <li>Priority adjustments as your services change</li>
+              <li>Monthly performance summary and recommendations</li>
+            </ul>
+            <a class="btn secondary" href="#audit">Discuss ongoing support</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="contact" id="audit">
+      <div class="shell contact-grid">
+        <div class="contact-copy reveal">
+          <p class="eyebrow">Request your free evaluation</p>
+          <h2>Get a practical look at your lead flow.</h2>
+          <p>Tell us about your business and the biggest lead-handling challenge you see. You’ll receive a short, focused assessment of where response and booking can improve—starting with your free 30-minute evaluation.</p>
+          <div class="audit-list"><span>Current lead path reviewed</span><span>Specific gaps identified</span><span>Clear next-step recommendations</span></div>
+        </div>
+        <form class="form-card reveal" id="audit-form">
+          <h3>Request your free 30-minute evaluation</h3>
+          <div class="field-grid">
+            <label>Name<input name="name" autocomplete="name" required></label>
+            <label>Business<input name="business" autocomplete="organization" required></label>
+            <label class="full">Work email<input type="email" name="email" autocomplete="email" required></label>
+            <label class="full">Website<input type="url" name="website" placeholder="https://" required></label>
+            <label class="full">Biggest lead problem<select name="problem" required><option value="">Choose one</option><option>Missed calls</option><option>Slow web-form follow-up</option><option>Too much manual qualification</option><option>Low booking conversion</option><option>Not sure yet</option></select></label>
+            <label class="full">Anything else? <span style="font-weight:500;color:#7b8997">(optional)</span><textarea name="details" placeholder="What happens after a new lead comes in?"></textarea></label>
+          </div>
+          <button class="btn" type="submit">Request my evaluation <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
+          <p class="form-note">This opens a pre-filled email to Tyler. Your information is not stored on this site.</p>
+          <p class="form-status" role="status">Your email app should open with the evaluation details ready to send.</p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="shell footer-row">
+      <a class="brand" href="#top"><span>NOCO <span>AI</span> GROWTH</span></a>
+      <span>AI-powered lead capture for Colorado service businesses.</span>
+      <a href="mailto:tyler@nocoaigrowth.com">tyler@nocoaigrowth.com</a>
+    </div>
+  </footer>
+
+  <script>
+    const menuButton = document.querySelector('.menu-btn');
+    const navLinks = document.querySelector('.nav-links');
+    menuButton.addEventListener('click', () => {
+      const open = navLinks.classList.toggle('open');
+      menuButton.setAttribute('aria-expanded', String(open));
+      menuButton.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    });
+    navLinks.addEventListener('click', event => {
+      if (event.target.closest('a')) {
+        navLinks.classList.remove('open');
+        menuButton.setAttribute('aria-expanded', 'false');
+      }
+    });
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => { if (entry.isIntersecting) entry.target.classList.add('visible'); });
+    }, { threshold: .12 });
+    document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+    document.querySelector('#audit-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const subject = `Lead capture audit request — ${data.get('business')}`;
+      const body = [
+        `Name: ${data.get('name')}`,
+        `Business: ${data.get('business')}`,
+        `Email: ${data.get('email')}`,
+        `Website: ${data.get('website')}`,
+        `Biggest lead problem: ${data.get('problem')}`,
+        '',
+        'Additional context:',
+        data.get('details') || 'None provided'
+      ].join('\n');
+      document.querySelector('.form-status').style.display = 'block';
+      window.location.href = `mailto:tyler@nocoaigrowth.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    });
+  </script>
+</body>
+</html>
