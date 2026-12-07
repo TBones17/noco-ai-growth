@@ -323,7 +323,7 @@
             <label class="full">Anything else? <span style="font-weight:500;color:#7b8997">(optional)</span><textarea name="details" placeholder="What happens after a new lead comes in?"></textarea></label>
           </div>
           <button class="btn" type="submit">Request my evaluation <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
-          <p class="form-note">This opens a pre-filled email to Tyler. Your information is not stored on this site.</p>
+          <p class="form-note">Your request is sent directly to Tyler. No email app will open.</p>
           <p class="form-status" role="status">Your email app should open with the evaluation details ready to send.</p>
         </form>
       </div>
@@ -356,24 +356,49 @@
       entries.forEach(entry => { if (entry.isIntersecting) entry.target.classList.add('visible'); });
     }, { threshold: .12 });
     document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
-    document.querySelector('#audit-form').addEventListener('submit', event => {
+    document.querySelector('#audit-form').addEventListener('submit', async event => {
       event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      const subject = `Lead capture audit request — ${data.get('business')}`;
-      let website = data.get('website') || '';
-      if (website && !website.startsWith('http')) website = 'https://' + website;
-      const body = [
-        `Name: ${data.get('name')}`,
-        `Business: ${data.get('business')}`,
-        `Email: ${data.get('email')}`,
-        `Website: ${website}`,
-        `Biggest lead problem: ${data.get('problem')}`,
-        '',
-        'Additional context:',
-        data.get('details') || 'None provided'
-      ].join('\n');
-      document.querySelector('.form-status').style.display = 'block';
-      window.location.href = `mailto:tyler@nocoaigrowth.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      const form = event.currentTarget;
+      const button = form.querySelector('button[type="submit"]');
+      const status = document.querySelector('.form-status');
+      const data = new FormData(form);
+
+      button.disabled = true;
+      button.textContent = 'Sending...';
+      status.style.display = 'none';
+
+      try {
+        const response = await fetch('/api/evaluation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: data.get('name'),
+            business: data.get('business'),
+            email: data.get('email'),
+            website: data.get('website'),
+            problem: data.get('problem'),
+            details: data.get('details') || ''
+          })
+        });
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.error || 'Something went wrong.');
+        }
+
+        form.reset();
+        status.textContent = 'Request sent. Tyler will follow up with you shortly.';
+        status.style.color = '#0d6e4f';
+        status.style.display = 'block';
+        button.textContent = 'Request sent';
+      } catch (err) {
+        status.textContent = err.message || 'Could not send the request. Please try again or email tyler@nocoaigrowth.com.';
+        status.style.color = '#b91c1c';
+        status.style.display = 'block';
+        button.disabled = false;
+        button.innerHTML = 'Request my evaluation <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+      }
     });
   </script>
 </body>
