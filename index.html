@@ -284,19 +284,19 @@
             <ul>
               <li>Custom response messages and qualification flow</li>
               <li>Routing rules matched to your services and team</li>
-              <li>Connection to your existing site, phone, and calendar</li>
-              <li>Go-live support and handoff documentation</li>
+              <li>Integration with your existing tools</li>
+              <li>Launch support and handoff</li>
             </ul>
-            <a class="btn secondary" href="#audit">Talk about setup</a>
+            <a class="btn secondary" href="#audit">Discuss launch setup</a>
           </article>
           <article class="offer reveal">
-            <h3>Ongoing Growth</h3>
+            <h3>Ongoing Support</h3>
             <p class="price">Monthly</p>
             <ul>
-              <li>Continuous monitoring of response and conversion</li>
-              <li>Refinements based on real lead activity</li>
-              <li>Priority adjustments as your services change</li>
-              <li>Monthly performance summary and recommendations</li>
+              <li>Monitor response and conversion</li>
+              <li>Refine messages and rules</li>
+              <li>Add new services or locations</li>
+              <li>Priority adjustments as needed</li>
             </ul>
             <a class="btn secondary" href="#audit">Discuss ongoing support</a>
           </article>
@@ -318,7 +318,7 @@
             <label>Name<input name="name" autocomplete="name" required></label>
             <label>Business<input name="business" autocomplete="organization" required></label>
             <label class="full">Work email<input type="email" name="email" autocomplete="email" required></label>
-            <label class="full">Website<input type="url" name="website" placeholder="https://" required></label>
+            <label class="full">Website<input type="text" name="website" placeholder="example.com or https://example.com" required></label>
             <label class="full">Biggest lead problem<select name="problem" required><option value="">Choose one</option><option>Missed calls</option><option>Slow web-form follow-up</option><option>Too much manual qualification</option><option>Low booking conversion</option><option>Not sure yet</option></select></label>
             <label class="full">Anything else? <span style="font-weight:500;color:#7b8997">(optional)</span><textarea name="details" placeholder="What happens after a new lead comes in?"></textarea></label>
           </div>
@@ -360,11 +360,13 @@
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const subject = `Lead capture audit request — ${data.get('business')}`;
+      let website = data.get('website') || '';
+      if (website && !website.startsWith('http')) website = 'https://' + website;
       const body = [
         `Name: ${data.get('name')}`,
         `Business: ${data.get('business')}`,
         `Email: ${data.get('email')}`,
-        `Website: ${data.get('website')}`,
+        `Website: ${website}`,
         `Biggest lead problem: ${data.get('problem')}`,
         '',
         'Additional context:',
